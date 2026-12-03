@@ -88,6 +88,8 @@ class _BenchPanelState extends State<BenchPanel> {
         guide['key'] == 'cleanup-startup-diagnostics-device';
     final reentry = guide['key'] == 'c83-crypto-reentry-device';
     final authority = guide['key'] == BenchDefinition.authorityKey;
+    final reportInspection = guide['key'] == BenchDefinition.reportKey;
+    final peerInspection = guide['key'] == BenchDefinition.peerInspectionKey;
     final authorityPreparation =
         guide['key'] == BenchDefinition.authorityPreparationKey;
     final rtc2 = guide['key'] == 'c83-rtc2-observation-device';
@@ -112,7 +114,13 @@ class _BenchPanelState extends State<BenchPanel> {
     final cryptoProbe =
         guide['key'] == 'c83-crypto-probe-device' || reentry || keys;
     final measuredDiagnostic =
-        startupDiagnostics || cryptoProbe || rtc2 || authority || paired;
+        startupDiagnostics ||
+        cryptoProbe ||
+        rtc2 ||
+        authority ||
+        reportInspection ||
+        peerInspection ||
+        paired;
     final readiness = guide['key'] == 'c82-credential-startup-device';
     final inspection = guide['key'] == 'c82-credential-inspection-device';
     final delivery = guide['key'] == 'c822-credential-delivery-device';
@@ -277,6 +285,8 @@ class _BenchPanelState extends State<BenchPanel> {
             s.pairedDefinition == null &&
             s.recoveryDefinition == null &&
             s.authorityDefinition == null &&
+            s.reportDefinition == null &&
+            s.peerInspectionDefinition == null &&
             s.authorityPreparationDefinition == null &&
             s.rtc2Definition == null &&
             s.inspectionDefinition == null &&
@@ -327,6 +337,9 @@ class _BenchPanelState extends State<BenchPanel> {
                     s.cryptoReentryDefinition!,
                   if (s.cryptoKeysDefinition != null) s.cryptoKeysDefinition!,
                   if (s.authorityDefinition != null) s.authorityDefinition!,
+                  if (s.reportDefinition != null) s.reportDefinition!,
+                  if (s.peerInspectionDefinition != null)
+                    s.peerInspectionDefinition!,
                   if (s.authorityPreparationDefinition != null)
                     s.authorityPreparationDefinition!,
                   if (s.rtc2Definition != null) s.rtc2Definition!,
@@ -506,6 +519,8 @@ class _BenchPanelState extends State<BenchPanel> {
             SelectableText(
               paired
                   ? "Confirmed with peer ${report['steps'][3]['evidence']['peer_device_id']} · attempt ${report['steps'][3]['evidence']['attempt']}"
+                  : reportInspection || peerInspection
+                  ? "${peerInspection ? 'Peer credential storage' : 'Confirmation storage'} · ${report['steps'][3]['evidence']['frame']['classification']} · SHA-256 ${report['steps'][3]['evidence']['frame']['sha256']}"
                   : authority
                   ? "Authority storage · ${report['steps'][3]['evidence']['frame']['classification']} · SHA-256 ${report['steps'][3]['evidence']['frame']['sha256']}"
                   : measuredDiagnostic

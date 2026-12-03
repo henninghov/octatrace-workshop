@@ -37,16 +37,20 @@ if suite=='authorityLayout': inputs['tests/baselines/c433-authority-layout.v1.js
 source_bytes=json.dumps(inputs,sort_keys=True).encode();source=hashlib.sha256(source_bytes).hexdigest()
 def put(name,data):
  path=os.path.join(attempt,name);open(path,'wb').write(data);return hashlib.sha256(data).hexdigest()
-definition=open('assets/bench/firmware-host-regression.v1.json' if root=='legacy' else value('--definition'),'rb').read(); adapter=open(args[1],'rb').read()
+definition_path=('assets/bench/firmware-host-regression.v1.json' if root=='legacy' else 'assets/bench/firmware-host-regression.v8.json' if root=='historical8' else value('--definition'))
+definition=open(definition_path,'rb').read(); adapter=open(args[1],'rb').read()
 definition_hash=put('definition.json',definition);adapter_hash=put('adapter.py',adapter)
 put('source-inputs.json',source_bytes)
-cases=json.loads(definition)['baseline_python_case_ids']
+guide=json.loads(definition)
+cases=guide['baseline_python_case_ids'];cpp_cases=guide.get('cpp_cases_per_role',128)
 if root=='bad-baseline': cases=[]
 catalog=json.dumps({'source_id':source,'python_case_ids':cases}).encode()
 files={'marker':'changed'} if root=='bad-qualification-inputs' else inputs
 identity='wrong' if root=='bad-contract-identity' else hashlib.sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
 count=0 if root=='bad-qualification-count' else 20
-record={'source_id':source,'source_files':files,'source_files_sha256':files,'contract_input_id':identity,'result':'fail' if root=='bad-report' else 'pass','tests':len(cases),'unit_tests':count,'cpp_cases_per_role':128}
+record={'source_id':source,'source_files':files,'source_files_sha256':files,'contract_input_id':identity,'result':'fail' if root=='bad-report' else 'pass','tests':len(cases),'unit_tests':count,'cpp_cases_per_role':cpp_cases}
+if suite=='authorityRecoveryOutcome':
+ record.update({'scope':'synthetic_recovery_outcome','contract_revision':1,'physical':'passed' if root=='bad-physical' else 'not run'})
 if suite in ['authorityResources','fieldResources']:
  record.update({'negative_controls':['one','two'],'coverage':{str(i):{'lines':{'percent':100},'branches':{'percent':100}} for i in range(9)},'arm_workspace_bytes':13000 if root=='bad-resource' else 9040,'measured_header':{'lines':{'percent':100},'branches':{'percent':100}},'allocation_failure_boundaries':65,'linked':{'link':{},'core':{}}})
 extra=None;prior_log=None;prior_report=None;layout_fields={};log=b'synthetic'
@@ -58,7 +62,7 @@ if suite=='authorityLayout':
  record.update({'unit_tests':12,'baseline_sha256':inputs['tests/baselines/c433-authority-layout.v1.json'],'build_coverage_sha256':coverage_hash,'changed_existing_tooling_coverage':changed,'roles':{'Link':{'flashed':False},'Core':{'flashed':False}},'resource_probe':{'result':'pass','source_id':source}})
 if suite=='fieldResources':
  prior_log=put('prerequisite-host.log',b'host prerequisite')
- prior_report=put('prerequisite-host-report.json',json.dumps({'result':'pass','source_id':source,'cpp_cases_per_role':128}).encode())
+ prior_report=put('prerequisite-host-report.json',json.dumps({'result':'pass','source_id':source,'cpp_cases_per_role':cpp_cases}).encode())
 if suite=='sessionControl':
  names=['wire','journal','participant','coordinator','attempt','flash','core_radio','link_radio','bluetooth','phone_channel','phone_handler']
  coverage={str(i):{'lines':{'percent':100},'branches':{'count':2,'percent':100}} for i in range(15)}
@@ -71,6 +75,7 @@ if suite=='sessionControl':
 report=json.dumps(record).encode()
 catalog_hash=put('catalog.json',catalog);report_hash=put('runner-report.json',report);log_hash=put('output.log',log)
 started={'id':os.path.basename(attempt),'operator':operator,'workshop_fingerprint':fingerprint,'suite':suite,'definition_sha256':definition_hash,'status':'running'}
+if value('--retry-of'): started['retry_of']=value('--retry-of')
 open(os.path.join(attempt,'started.json'),'w').write(json.dumps(started))
 result={'id':os.path.basename(attempt),'operator':operator,'workshop_fingerprint':fingerprint,'status':status,'suite':suite,'firmware_source_id':source,'args':args,
  'definition_sha256':definition_hash,'adapter_sha256':adapter_hash,'exit_code':0 if status=='passed' else 1,
@@ -78,6 +83,7 @@ result={'id':os.path.basename(attempt),'operator':operator,'workshop_fingerprint
 if extra is not None: result['qualification_evidence_sha256']=extra
 if prior_log is not None: result.update({'prerequisite_log_sha256':prior_log,'prerequisite_report_sha256':prior_report})
 result.update(layout_fields)
+if value('--retry-of'): result['retry_of']=value('--retry-of')
 if root=='bad-bindings': result['firmware_source_id']='invalid'
 if root=='bad-attempt': result['id']='different'
 if root=='bad-operator': result['operator']='22222222-2222-4222-8222-222222222222'
@@ -125,12 +131,14 @@ void main() {
     String? executable,
     String? firmware,
     FirmwareHostSuite suite = FirmwareHostSuite.tooling,
+    String? retryOf,
   }) => checks.run(
     account: user,
     suite: suite,
     firmwareRoot: firmware ?? checks.firmwareRoot,
     python: executable ?? python,
     fonts: '${temp.path}/fonts',
+    retryOf: retryOf,
   );
 
   setUp(() async {
@@ -138,7 +146,7 @@ void main() {
     temp = await Directory('build').createTemp('firmware-checks-');
     temp = temp.absolute;
     adapter = await File('tools/firmware_test_adapter.py').readAsString();
-    definition = await File('assets/bench/firmware-host-regression.v8.json')
+    definition = await File('assets/bench/firmware-host-regression.v11.json')
         .readAsString();
     python = '${temp.path}/python';
     await File(python).writeAsString(fakePython);
@@ -190,6 +198,56 @@ void main() {
       'passed',
     );
   });
+
+  test('version 8 host evidence remains readable', () async {
+    final checks = runner(root: 'historical8');
+    final result = await run(checks);
+    expect(result['status'], 'passed');
+    expect(
+      (await checks.history(account: account, python: python)).single['status'],
+      'passed',
+    );
+  });
+
+  test(
+    'recovery fixture attempts keep the retry and host-only bindings',
+    () async {
+      final checks = runner();
+      expect(checks.recoveryFixtureSteps, hasLength(4));
+      expect(
+        () => runner(guide: 'altered').recoveryFixtureSteps,
+        throwsFormatException,
+      );
+      const suite = FirmwareHostSuite.authorityRecoveryOutcome;
+      final failed = await run(
+        checks,
+        suite: suite,
+        firmware: (await Directory('${temp.path}/failure').create()).path,
+      );
+      final recovered = await run(
+        checks,
+        suite: suite,
+        retryOf: failed['attempt'],
+      );
+      expect(failed['status'], 'failed');
+      expect(recovered['retry_of'], failed['attempt']);
+      await expectLater(
+        run(checks, suite: FirmwareHostSuite.host, retryOf: failed['attempt']),
+        throwsFormatException,
+      );
+      expect(
+        (await checks.history(
+          account: account,
+          python: python,
+        )).map((entry) => entry['status']),
+        unorderedEquals(['failed', 'passed']),
+      );
+      await expectLater(
+        run(runner(root: 'bad-physical'), suite: suite),
+        throwsFormatException,
+      );
+    },
+  );
 
   test('qualification reports must match the saved firmware inputs', () async {
     final good = await run(runner(), suite: FirmwareHostSuite.claimQr);

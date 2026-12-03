@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +30,24 @@ class UpdateStore implements ClaimedUpdateStore {
       '$folder/synthetic.json';
   @override
   Future<void> releaseUpdate(Json record) async => events.add('released');
+}
+
+class DelayedUpdateRunner extends fixture.Runner {
+  final releaseInstall = Completer<void>();
+
+  @override
+  Future<Json> execute({
+    required String account,
+    required String command,
+    Json parameters = const {},
+  }) async {
+    if (command == 'install') await releaseInstall.future;
+    return super.execute(
+      account: account,
+      command: command,
+      parameters: parameters,
+    );
+  }
 }
 
 void main() {
@@ -314,4 +333,115 @@ void main() {
       controller.dispose();
     },
   );
+
+  testWidgets('claimed LINK update is offered only with the qualified guide', (
+    t,
+  ) async {
+    final gateway = fixture.Gateway()..role = 'Link';
+    final runner = DelayedUpdateRunner()..role = 'Link';
+    final article = ArticleRevision.fromJson({
+      'id': fixture.revisionId,
+      'article_id': fixture.articleId,
+      'code': 'SYNTHETIC',
+      'name': 'Synthetic LINK',
+      'role': 'Link',
+      'revision': 1,
+      'case_version': '1',
+      'parts': <Object>[],
+    });
+    final guide = File('assets/bench/claimed-link-firmware-update.v1.json')
+        .readAsStringSync();
+    final guideData = jsonDecode(guide) as Json;
+    runner.buildSource = guideData['after_source'];
+    runner.buildArtifact = guideData['after_artifact'];
+    final definition = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.reportAsset).readAsStringSync(),
+    );
+    final store = UpdateStore();
+    WorkshopController controller(bool enabled) => WorkshopController(
+      gateway,
+      widget_fixture.Runner(),
+      MemoryEvidence(),
+      supportsClaimedLinkUpdate: enabled,
+      claimedUpdateFactory: (account, device, selectedArticle, current) =>
+          ClaimedUpdateSession(
+            account: account,
+            device: device,
+            article: selectedArticle,
+            gateway: gateway,
+            runner: runner,
+            store: store,
+            definition: definition,
+            guideSnapshot: guide,
+            newId: () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            current: current,
+            now: () => DateTime.utc(2026),
+            workshopFingerprint: () async => 'f' * 64,
+            prove: (account, selection, _) async => {
+              ...selection,
+              'build': selection['source'],
+              'state': 'ready',
+              'busy': false,
+              'failed': false,
+              'challenge': 'c' * 64,
+              'signature': 'd' * 128,
+              'boot': selection['source'] == guideData['before_source']
+                  ? 'a' * 32
+                  : 'b' * 32,
+            },
+          ),
+    )..access = Access.ready;
+    final unsupported = controller(false);
+    Widget page(WorkshopController c) => MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ProvisioningPanel(
+            controller: c,
+            device: fixture.device,
+            article: article,
+          ),
+        ),
+      ),
+    );
+    await t.binding.setSurfaceSize(const Size(1100, 900));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(page(unsupported));
+    expect(find.byType(ClaimedUpdatePanel), findsNothing);
+    final supported = controller(true);
+    await t.pumpWidget(page(supported));
+    expect(find.text('Verify LINK identity for update'), findsOneWidget);
+    await t.tap(find.byType(CheckboxListTile));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Verify LINK identity for update'));
+    await t.pumpAndSettle();
+    runner.mode = 'bootloader';
+    await t.tap(find.text('Review firmware update'));
+    await t.pumpAndSettle();
+    expect(find.text('Confirm LINK firmware update'), findsOneWidget);
+    expect(
+      find.textContaining('LINK build ${runner.buildSource.substring(0, 8)}'),
+      findsOneWidget,
+    );
+    await t.tap(find.text('Confirm firmware update'));
+    await t.pump();
+    expect(
+      find.text('Updating and checking identity. Keep LINK connected.'),
+      findsOneWidget,
+    );
+    runner.releaseInstall.complete();
+    await t.pumpAndSettle();
+    expect(find.text('Update successful'), findsOneWidget);
+    expect(
+      find.text(
+        'Next: open Test bench and select Inspect confirmation storage.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      store.events,
+      containsAllInOrder(['write_started', 'verified', 'released']),
+    );
+    unsupported.dispose();
+    supported.dispose();
+  });
 }

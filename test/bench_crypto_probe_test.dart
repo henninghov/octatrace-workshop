@@ -10,7 +10,13 @@ import 'support/bench_fixture.dart' as base;
 import 'widget_test.dart' as fixtures;
 
 void main() {
-  late BenchDefinition identity, probe, reentry, keys, rtc2, authority;
+  late BenchDefinition identity,
+      probe,
+      reentry,
+      keys,
+      rtc2,
+      authority,
+      reportInspection;
   late base.BenchFixture fixture;
   setUp(() async {
     identity = BenchDefinition.fromSnapshot(
@@ -28,6 +34,9 @@ void main() {
     authority = BenchDefinition.fromSnapshot(
       File(BenchDefinition.authorityAsset).readAsStringSync(),
     );
+    reportInspection = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.reportAsset).readAsStringSync(),
+    );
     rtc2 = BenchDefinition.fromSnapshot(
       File(BenchDefinition.rtc2Asset).readAsStringSync(),
     );
@@ -42,6 +51,7 @@ void main() {
     bool keysTest = false,
     bool clockTest = false,
     bool authorityTest = false,
+    bool reportTest = false,
   }) =>
       BenchSession(
         fixtures.actor,
@@ -60,11 +70,15 @@ void main() {
         readCryptoProbe: reader,
         authorityDefinition: authority,
         readAuthority: reader,
+        reportDefinition: reportInspection,
+        readReport: reader,
         rtc2Definition: rtc2,
         readRtc2: reader,
         lookupPublicKey: key ?? (device, article) async => '04${'11' * 64}',
       )..selectDefinition(
-        authorityTest
+        reportTest
+            ? reportInspection
+            : authorityTest
             ? authority
             : clockTest
             ? rtc2
@@ -103,6 +117,35 @@ void main() {
     expect(report['device']['serial'], d.serial);
     expect(report['steps'][3]['evidence']['frame']['observations'], [1, 2]);
     expect(report['outcome'], 'Passed');
+  });
+
+  test('report inspection retains both readings and tester review', () async {
+    final s = session(
+      reportTest: true,
+      reader: (account, read, key, {onDiagnostic}) async {
+        expect(read.definition.snapshotDigest, reportInspection.snapshotDigest);
+        return {
+          'outcome': 'passed',
+          'classification': 'unknown',
+          'sha256': 'ab' * 32,
+          'observations': [1, 2],
+        };
+      },
+    );
+    final d = fixture.registry.devices.single,
+        a = fixture.registry.articles.single;
+    await s.start(d, a);
+    await s.connected(d, a);
+    expect(s.report!['steps'][3]['status'], 'Passed');
+    await s.reviewStartupResults();
+    await s.export('/synthetic');
+    final reopened = await fixture.store.reopenBench(
+      fixtures.actor,
+      s.report!['id'],
+    );
+    expect(reopened['definition_sha256'], reportInspection.snapshotDigest);
+    expect(reopened['steps'][3]['evidence']['frame']['observations'], [1, 2]);
+    expect(reopened['outcome'], 'Passed');
   });
 
   test(

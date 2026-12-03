@@ -48,7 +48,7 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
     super.dispose();
   }
 
-  Future<void> run() async {
+  Future<void> run({String? retryOf}) async {
     setState(() {
       busy = true;
       message = null;
@@ -61,6 +61,7 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
         firmwareRoot: firmware.text.trim(),
         python: python.text.trim(),
         fonts: fonts.text.trim(),
+        retryOf: retryOf,
       );
       if (!mounted) return;
       setState(() {
@@ -215,6 +216,10 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
             value: FirmwareHostSuite.authorityLayout,
             child: Text('Authority layout qualification'),
           ),
+          DropdownMenuItem(
+            value: FirmwareHostSuite.authorityRecoveryOutcome,
+            child: Text('Authority recovery outcome fixtures'),
+          ),
         ],
         onChanged: busy
             ? null
@@ -234,6 +239,9 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
         const Text(
           'Requires current LINK and CORE builds. This run measures tooling tests and makes a separate LINK build.',
         ),
+      if (suite == FirmwareHostSuite.authorityRecoveryOutcome)
+        for (final (index, step) in widget.checks.recoveryFixtureSteps.indexed)
+          Text('${index + 1}. $step'),
       Wrap(
         spacing: 12,
         children: [
@@ -281,6 +289,8 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
         Text('Status: ${report!['status']}'),
         Text('Suite: ${report!['suite'] ?? 'Unknown'}'),
         Text('Attempt: ${report!['attempt']}'),
+        if (report!['retry_of'] != null)
+          SelectableText('Retry of ${report!['retry_of']}'),
         if (report!['operator'] != null)
           SelectableText('Operator: ${report!['operator']}'),
         if (report!['firmware_source_id'] != null)
@@ -288,6 +298,19 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
         if (report!['workshop_fingerprint'] != null)
           SelectableText('Workshop build: ${report!['workshop_fingerprint']}'),
         if (report!['reason'] != null) Text('Reason: ${report!['reason']}'),
+        if (suite == FirmwareHostSuite.authorityRecoveryOutcome &&
+            report!['suite'] == suite.name &&
+            const {
+              'failed',
+              'cancelled',
+              'incomplete',
+            }.contains(report!['status']))
+          OutlinedButton(
+            onPressed: busy || selected == null
+                ? null
+                : () => run(retryOf: selected),
+            child: const Text('Retry selected fixture run'),
+          ),
         TextField(
           key: const ValueKey('firmware-test-export-folder'),
           controller: destination,

@@ -53,10 +53,22 @@ final class ClaimedUpdateSession {
       'e1a5bf79c6ece16a30b85b7278e69b87cd8c9151dfa7e1f23320ddfcd340983d',
       '1b0f31d41d881d832d4319f8c91208860b13505b81494d430a8b584b46ba0ba0',
       'a5617e7cccb7df215693b281c089ab8c52ba0809a9c7185f109d586ea65cef71',
+      'f97e7f537acd3b129311c920499a169f539b2db0e3f0fa4bc407a6f5bb25c4fe',
+      'aff1ad130d5dab2048e43865cffff358e2be129d9efc4450e501198f50848e1e',
+      '965b1b108171a46ba752da05e114e06263d8ff09cc95a1f14595d4961c388536',
+      '56d8d0ed3bf1edc2b1e2245ce254b4eed6146646950b0f0ce9450b4796159c42',
+      '5d275063e8e55f2017e083a366a58844112d1e1ffa4ffcae5aaf30bdb09db500',
+      '9f85d67f287b878272a6340192f3662187b5f873beb65c78e6a7c4d02edd5d94',
     }.contains(guideHash)) {
       throw const FormatException('Unknown firmware update guide');
     }
     guide = jsonDecode(guideSnapshot) as Json;
+    if (!{'Link', 'Core'}.contains(article.role) ||
+        (guide['role'] ?? 'Core') != article.role) {
+      throw const FormatException(
+        'Update guide does not match the device role',
+      );
+    }
     if (definition.snapshotDigest != guide['owner_dependency_guide_sha256']) {
       throw const FormatException('Update owner dependencies differ');
     }
@@ -107,7 +119,7 @@ final class ClaimedUpdateSession {
     if (device.ownerId == null ||
         !device.serial.startsWith('D') ||
         device.state != 'provisioned' ||
-        article.role != 'Core' ||
+        !{'Link', 'Core'}.contains(article.role) ||
         device.revisionId != article.id ||
         device.hardwareUid == null ||
         matches.length != 1 ||
@@ -120,12 +132,12 @@ final class ClaimedUpdateSession {
         matches.single.hardwareUid != device.hardwareUid ||
         matches.single.revisionId != device.revisionId ||
         matches.single.serial != device.serial) {
-      throw const FormatException(
-        'Claimed CORE binding changed or is unavailable',
-      );
+      throw FormatException('Claimed $role binding changed or is unavailable');
     }
     return provisionedKey(registry, device, article);
   }
+
+  String get role => article.role.toUpperCase();
 
   Json _selection(String source, String publicKey) => {
     'role': article.role,
@@ -166,7 +178,7 @@ final class ClaimedUpdateSession {
 
   Future<void> preflight({required bool operatorReady}) async {
     if (!operatorReady) {
-      throw StateError('Confirm CORE is stopped, saved and safely powered');
+      throw StateError('Confirm $role is stopped, saved and safely powered');
     }
     if (busy || phase != 'new') {
       throw StateError('Update attempt already started');
@@ -179,18 +191,16 @@ final class ClaimedUpdateSession {
         (t) => t.hardware == device.hardwareUid && t.mode == 'app',
       );
       if (inventory.targets.length != 1 || targets.length != 1) {
-        throw const FormatException(
-          'Connect the selected CORE in application mode',
-        );
+        throw FormatException('Connect the selected $role in application mode');
       }
       final builds = inventory.builds.where(
         (b) =>
-            b.role == 'Core' &&
+            b.role == article.role &&
             b.source == guide['after_source'] &&
             b.artifact == guide['after_artifact'],
       );
       if (builds.length != 1) {
-        throw const FormatException('The qualified CORE image is unavailable');
+        throw FormatException('The qualified $role image is unavailable');
       }
       final bundle = await workshopFingerprint();
       _checkSession();
@@ -283,15 +293,15 @@ final class ClaimedUpdateSession {
       );
       final builds = inventory.builds.where(
         (b) =>
-            b.role == 'Core' &&
+            b.role == article.role &&
             b.source == guide['after_source'] &&
             b.artifact == guide['after_artifact'],
       );
       if (inventory.targets.length != 1 ||
           targets.length != 1 ||
           builds.length != 1) {
-        throw const FormatException(
-          'Matching CORE bootloader or qualified image is unavailable',
+        throw FormatException(
+          'Matching $role bootloader or qualified image is unavailable',
         );
       }
       final target = targets.single, build = builds.single;

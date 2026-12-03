@@ -77,7 +77,8 @@ class _ProvisioningPanelState extends State<ProvisioningPanel> {
     final c = widget.controller, device = widget.device;
     if (device.ownerId != null &&
         device.state == 'provisioned' &&
-        widget.article?.role == 'Core' &&
+        (widget.article?.role == 'Core' ||
+            (widget.article?.role == 'Link' && c.supportsClaimedLinkUpdate)) &&
         c.claimedUpdateFactory != null) {
       return ClaimedUpdatePanel(
         controller: c,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octatrace_workshop/domain/bench_definition.dart';
@@ -1730,6 +1731,282 @@ void main() {
     );
     expect(diagnostic?['exit_code'], 1);
   });
+
+  for (final (peer, startup) in [(false, false), (true, false), (true, true)]) {
+    test(
+      '${startup
+          ? 'authority startup'
+          : peer
+          ? 'peer'
+          : 'report'} inspection checks builds and two bound reads',
+      () async {
+        final guide = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(
+            startup
+                ? BenchDefinition.peerStartupAsset
+                : peer
+                ? BenchDefinition.peerInspectionAsset
+                : BenchDefinition.reportAsset,
+          ),
+        );
+        final root = await Directory.systemTemp.createTemp(
+          'report-inspection-',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        for (final name in [
+          'usb-provisioning.lock.json',
+          'control-storage.lock.json',
+        ]) {
+          await File('vendor/$name').copy('${root.path}/$name');
+        }
+        final pins = {
+          ...ProcessProvisioningRunner.pins,
+          ...ProcessProvisioningRunner.controlPins,
+          ...guide.runnerFiles,
+        };
+        final key = '04${'11' * 64}';
+        final read = admit(guide.builds.first, guide: guide);
+        final proof = <String, dynamic>{
+          'state': 'ready',
+          'busy': false,
+          'failed': false,
+          'boot': '12' * 16,
+          'challenge': '01' * 32,
+          'signature': 'ac' * 64,
+          'device_id': read.device.id,
+          'serial': read.device.serial,
+          'article_id': read.article.articleId,
+          'article_revision_id': read.article.id,
+          'public_key': key,
+          'role': read.build.role,
+          'build': read.build.source,
+          'hardware': read.device.hardwareUid,
+        };
+        final digest = 'a5' * 32;
+        final scan = <String, dynamic>{
+          'type': peer ? 'peer_storage' : 'report_storage',
+          'inspection_version': 1,
+          'busy': false,
+          'request': 21,
+          'boot': proof['boot'],
+          'role': read.build.role,
+          'build': read.build.source,
+          'hardware': read.device.hardwareUid,
+          'state': 'unknown',
+          'sha256': digest,
+        };
+        final summary = <String, dynamic>{
+          'definition': startup
+              ? 'c865-peer-inspection.v2'
+              : peer
+              ? 'c865-peer-inspection.v1'
+              : 'c862-report-inspection.v1',
+          'revision': startup ? 2 : 1,
+          'outcome': 'passed',
+          'role': read.build.role,
+          'hardware': read.device.hardwareUid,
+          'serial': read.device.serial,
+          'boot': proof['boot'],
+          'build': read.build.source,
+          'artifact': read.build.artifact,
+          'classification': 'unknown',
+          'sha256': digest,
+        };
+        final startupFrame = {
+          'peer': 2,
+          'journal': 0,
+          'worker_stack_free_bytes': 3000,
+        };
+        if (startup) summary['startup'] = startupFrame;
+        final valid = <Json>[
+          {'before_proof': proof},
+          {'scan': 1, 'frame': scan},
+          {
+            'scan': 2,
+            'frame': {...scan, 'request': 29},
+          },
+          {
+            'after_proof': {...proof, 'challenge': '02' * 32},
+          },
+          {'result': summary},
+        ];
+        var rows = valid;
+        var checks = 0;
+        final runner = ProcessProvisioningRunner(
+          root.path,
+          root,
+          fileDigest: (f) async =>
+              pins[f.path.substring(root.path.length + 1)]!,
+          startProcess: (python, args) {
+            if (startup) {
+              expect(args, contains('${root.path}/tools/authority_startup.py'));
+            } else if (peer) {
+              expect(args, contains('${root.path}/tools/peer_inspection.py'));
+            } else {
+              expect(args, contains('--report'));
+            }
+            if (args.contains('--check-image')) {
+              checks++;
+              return Process.start('/usr/bin/python3', [
+                '-c',
+                'import sys,json;json.load(sys.stdin);print(sys.argv[1])',
+                jsonEncode({'compatible': true}),
+              ]);
+            }
+            return Process.start('/usr/bin/python3', [
+              '-c',
+              'import sys;sys.stdin.read();print(sys.argv[1])',
+              (startup
+                      ? [
+                          rows.first,
+                          {'startup': startupFrame},
+                          ...rows.skip(1),
+                        ]
+                      : rows)
+                  .map(jsonEncode)
+                  .join('\n'),
+            ]);
+          },
+        );
+        expect(
+          peer
+              ? await runner.supportsPeerInspection(guide)
+              : await runner.supportsReportInspection(guide),
+          isTrue,
+        );
+        expect(checks, 2);
+        if (startup) {
+          expect(await runner.selectPeerInspection([guide]), same(guide));
+          expect(await runner.selectPeerInspection([]), isNull);
+          expect(
+            await runner.selectPeerInspection([
+              BenchDefinition.fromSnapshot(
+                await rootBundle.loadString(BenchDefinition.reportAsset),
+              ),
+              guide,
+            ]),
+            same(guide),
+          );
+        }
+        expect(
+          (await runner.readReport(
+            fixtures.actor,
+            read,
+            key,
+          ))['classification'],
+          'unknown',
+        );
+        final blank = sha256
+            .convert(List<int>.filled((peer ? 6 : 3) * 4096, 0xff))
+            .toString();
+        rows = [
+          valid[0],
+          {
+            'scan': 1,
+            'frame': {...scan, 'state': 'blank', 'sha256': blank},
+          },
+          {
+            'scan': 2,
+            'frame': {
+              ...scan,
+              'request': 29,
+              'state': 'blank',
+              'sha256': blank,
+            },
+          },
+          valid[3],
+          {
+            'result': {...summary, 'classification': 'blank', 'sha256': blank},
+          },
+        ];
+        if (startup) {
+          await expectLater(
+            runner.readReport(fixtures.actor, read, key),
+            throwsA(isA<ProvisioningFailure>()),
+          );
+        } else {
+          expect(
+            (await runner.readReport(
+              fixtures.actor,
+              read,
+              key,
+            ))['classification'],
+            'blank',
+          );
+        }
+        for (final bad in <List<Json>>[
+          if (startup)
+            [
+              ...valid.take(4),
+              {
+                'result': {
+                  ...summary,
+                  'startup': {'worker_stack_free_bytes': 0},
+                },
+              },
+            ],
+          valid.sublist(1),
+          [
+            valid[0],
+            valid[1],
+            {'scan': 2, 'frame': scan},
+            ...valid.skip(3),
+          ],
+          [
+            valid[0],
+            valid[1],
+            {
+              'scan': 2,
+              'frame': {...scan, 'request': 29, 'sha256': '99' * 32},
+            },
+            ...valid.skip(3),
+          ],
+          [
+            ...valid.take(4),
+            {
+              'result': {...summary, 'classification': 'blank'},
+            },
+          ],
+          [
+            ...valid.take(3),
+            {
+              'after_proof': {...proof, 'boot': 'aa' * 16},
+            },
+            valid.last,
+          ],
+          [
+            valid[0],
+            {
+              'scan': 1,
+              'frame': {...scan, 'state': 'blank'},
+            },
+            {
+              'scan': 2,
+              'frame': {...scan, 'state': 'blank', 'request': 29},
+            },
+            valid[3],
+            {
+              'result': {...summary, 'classification': 'blank'},
+            },
+          ],
+        ]) {
+          rows = bad;
+          await expectLater(
+            runner.readReport(fixtures.actor, read, key),
+            throwsA(isA<ProvisioningFailure>()),
+          );
+        }
+        await expectLater(
+          runner.readReport(
+            fixtures.actor,
+            admit(definition.builds.first),
+            key,
+          ),
+          throwsA(isA<BenchBlocked>()),
+        );
+      },
+    );
+  }
 
   test(
     'RTC2 runner validates boot, build, signed identity and timed waits',

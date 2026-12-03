@@ -42,7 +42,7 @@ final article = ArticleRevision.fromJson({
   'case_version': '1',
   'parts': <Object>[],
 });
-Json event() {
+Json event({String role = 'Core'}) {
   Json frame(String boot) => {
     'state': 'ready',
     'device_id': device.id,
@@ -50,7 +50,7 @@ Json event() {
     'article_id': article.articleId,
     'article_revision_id': article.id,
     'hardware': hardware,
-    'role': 'Core',
+    'role': role,
     'boot': boot,
     'public_key': key,
   };
@@ -70,6 +70,7 @@ Json event() {
 }
 
 class Gateway implements WorkshopGateway {
+  String role = 'Core';
   String? currentAccount = account;
   Json selected = deviceJson();
   bool denied = false, missingKey = false;
@@ -91,13 +92,13 @@ class Gateway implements WorkshopGateway {
         'article_id': articleId,
         'code': 'SYNTHETIC',
         'name': 'Synthetic CORE',
-        'role': 'Core',
+        'role': role,
         'revision': 1,
         'case_version': '1',
         'parts': <Object>[],
       },
     ],
-    'runs': missingKey ? <Object>[] : [event()],
+    'runs': missingKey ? <Object>[] : [event(role: role)],
   });
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -105,6 +106,7 @@ class Gateway implements WorkshopGateway {
 
 class Runner implements ProvisioningRunner {
   String mode = 'app';
+  String role = 'Core';
   String buildSource = newSource, buildArtifact = artifact;
   bool noTarget = false, noBuild = false, badInstall = false;
   Object? installFailure;
@@ -132,7 +134,7 @@ class Runner implements ProvisioningRunner {
             ? <Object>[]
             : [
                 {
-                  'role': 'Core',
+                  'role': role,
                   'source': buildSource,
                   'artifact': buildArtifact,
                   'version': '0.4.0',
@@ -189,13 +191,17 @@ void main() {
     };
   }
 
-  ClaimedUpdateSession session({String? snapshot}) => ClaimedUpdateSession(
+  ClaimedUpdateSession session({
+    String? snapshot,
+    ArticleRevision? selectedArticle,
+    UpdateProof? proofReader,
+  }) => ClaimedUpdateSession(
     account: account,
     device: device,
-    article: article,
+    article: selectedArticle ?? article,
     gateway: gateway,
     runner: runner,
-    prove: proof,
+    prove: proofReader ?? proof,
     store: store,
     definition: definition,
     guideSnapshot: snapshot ?? guide,
@@ -223,6 +229,86 @@ void main() {
     calls.clear();
   });
   tearDown(() async => temp.delete(recursive: true));
+
+  test(
+    'LINK update uses its pinned guide and retains a verified attempt',
+    () async {
+      gateway.role = 'Link';
+      runner.role = 'Link';
+      definition = BenchDefinition.fromSnapshot(
+        File(BenchDefinition.reportAsset).readAsStringSync(),
+      );
+      final link = ArticleRevision.fromJson({
+        'id': revisionId,
+        'article_id': articleId,
+        'code': 'SYNTHETIC',
+        'name': 'Synthetic LINK',
+        'role': 'Link',
+        'revision': 1,
+        'case_version': '1',
+        'parts': <Object>[],
+      });
+      final snapshot = File('assets/bench/claimed-link-firmware-update.v1.json')
+          .readAsStringSync();
+      final parsed = jsonDecode(snapshot) as Json;
+      final expected = definition.builds.singleWhere((b) => b.role == 'Link');
+      bootBeforeSource = parsed['before_source'];
+      runner.buildSource = expected.source;
+      runner.buildArtifact = expected.artifact;
+      expect(parsed['after_source'], expected.source);
+      expect(parsed['after_artifact'], expected.artifact);
+      expect(() => session(snapshot: snapshot), throwsFormatException);
+      expect(() => session(selectedArticle: link), throwsFormatException);
+      final update = session(snapshot: snapshot, selectedArticle: link);
+      await update.preflight(operatorReady: true);
+      runner.mode = 'bootloader';
+      runner.role = 'Core';
+      await expectLater(update.install(confirmed: true), throwsFormatException);
+      expect(runner.commands, isNot(contains('install')));
+      runner.role = 'Link';
+      await update.install(confirmed: true);
+      expect(update.phase, 'verified');
+      expect(update.report!['role'], 'Link');
+      expect(update.report!['installation']['artifact'], expected.artifact);
+      expect(await store.pendingUpdate(account, hardware), isNull);
+    },
+  );
+
+  test(
+    'LINK interrupted postflight retains the write lock and refuses retry',
+    () async {
+      gateway.role = 'Link';
+      runner.role = 'Link';
+      definition = BenchDefinition.fromSnapshot(
+        File(BenchDefinition.reportAsset).readAsStringSync(),
+      );
+      final link = ArticleRevision.fromJson({
+        'id': revisionId,
+        'article_id': articleId,
+        'code': 'SYNTHETIC',
+        'name': 'Synthetic LINK',
+        'role': 'Link',
+        'revision': 1,
+        'case_version': '1',
+        'parts': <Object>[],
+      });
+      final snapshot = File('assets/bench/claimed-link-firmware-update.v1.json')
+          .readAsStringSync();
+      final parsed = jsonDecode(snapshot) as Json;
+      bootBeforeSource = parsed['before_source'];
+      runner.buildSource = parsed['after_source'];
+      runner.buildArtifact = parsed['after_artifact'];
+      final update = session(snapshot: snapshot, selectedArticle: link);
+      await update.preflight(operatorReady: true);
+      runner.mode = 'bootloader';
+      proofFails = true;
+      await expectLater(update.install(confirmed: true), throwsFormatException);
+      expect(update.phase, 'interrupted_after_write');
+      expect(await store.pendingUpdate(account, hardware), isNotNull);
+      await expectLater(update.install(confirmed: true), throwsStateError);
+      expect(runner.commands.where((c) => c == 'install').length, 1);
+    },
+  );
 
   test('readiness CORE update uses a separate immutable guide', () {
     final snapshot = File('assets/bench/claimed-firmware-update.v2.json')
@@ -307,6 +393,105 @@ void main() {
       expect(update.guide['revision'], 12);
     },
   );
+
+  test('report inspection update binds the last inspected CORE and exact new artifact', () {
+    final previous = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.authorityAsset).readAsStringSync(),
+    );
+    definition = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.reportAsset).readAsStringSync(),
+    );
+    final selected = definition.builds.singleWhere(
+      (build) => build.role == 'Core',
+    );
+    final update = session(
+      snapshot: File('assets/bench/claimed-firmware-update.v13.json')
+          .readAsStringSync(),
+    );
+    expect(
+      update.guide['before_source'],
+      previous.builds.singleWhere((build) => build.role == 'Core').source,
+    );
+    expect(update.guide['after_source'], selected.source);
+    expect(update.guide['after_artifact'], selected.artifact);
+    expect(update.guide['revision'], 13);
+  });
+
+  for (final (role, startup) in [
+    ('Link', false),
+    ('Core', false),
+    ('Link', true),
+    ('Core', true),
+  ]) {
+    test(
+      '$role ${startup ? 'authority startup' : 'peer inspection'} update requires the last inspected image',
+      () async {
+        final previous = BenchDefinition.fromSnapshot(
+          File(
+            startup
+                ? BenchDefinition.peerInspectionAsset
+                : BenchDefinition.reportAsset,
+          ).readAsStringSync(),
+        ).builds.singleWhere((build) => build.role == role);
+        definition = BenchDefinition.fromSnapshot(
+          File(
+            startup
+                ? BenchDefinition.peerStartupAsset
+                : BenchDefinition.peerInspectionAsset,
+          ).readAsStringSync(),
+        );
+        final target = definition.builds.singleWhere(
+          (build) => build.role == role,
+        );
+        final selected = ArticleRevision.fromJson({
+          'id': revisionId,
+          'article_id': articleId,
+          'code': 'SYNTHETIC',
+          'name': 'Synthetic $role',
+          'role': role,
+          'revision': 1,
+          'case_version': '1',
+          'parts': <Object>[],
+        });
+        gateway.role = role;
+        runner.role = role;
+        runner.buildSource = target.source;
+        runner.buildArtifact = target.artifact;
+        final path = role == 'Link'
+            ? 'assets/bench/claimed-link-firmware-update.v${startup ? 3 : 2}.json'
+            : 'assets/bench/claimed-firmware-update.v${startup ? 15 : 14}.json';
+        final snapshot = File(path).readAsStringSync();
+        final guide = jsonDecode(snapshot) as Json;
+        expect(guide['before_source'], previous.source);
+        expect(guide['after_source'], target.source);
+        expect(guide['after_artifact'], target.artifact);
+        expect(
+          guide['owner_dependency_guide_sha256'],
+          definition.snapshotDigest,
+        );
+        final rejected = session(
+          snapshot: snapshot,
+          selectedArticle: selected,
+          proofReader: (account, selection, definition) async => {
+            ...await proof(account, selection, definition),
+            'build': '9' * 64,
+          },
+        );
+        await expectLater(
+          rejected.preflight(operatorReady: true),
+          throwsFormatException,
+        );
+        expect(runner.commands, isNot(contains('install')));
+        bootBeforeSource = previous.source;
+        final verified = session(snapshot: snapshot, selectedArticle: selected);
+        await verified.preflight(operatorReady: true);
+        runner.mode = 'bootloader';
+        await verified.install(confirmed: true);
+        expect(verified.phase, 'verified');
+        expect(verified.report!['installation']['artifact'], target.artifact);
+      },
+    );
+  }
 
   test('Recovery update starts on the permanent-pair image and selects the recovery CORE build', () {
     final update = session(

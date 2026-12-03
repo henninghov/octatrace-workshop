@@ -30,6 +30,9 @@ flutter:
     - assets/bench/firmware-host-regression.v6.json
     - assets/bench/firmware-host-regression.v7.json
     - assets/bench/firmware-host-regression.v8.json
+    - assets/bench/firmware-host-regression.v9.json
+    - assets/bench/firmware-host-regression.v10.json
+    - assets/bench/firmware-host-regression.v11.json
     - assets/branding/
     - assets/bench/provisioned-identity.v1.json
     - assets/bench/provisioned-identity.v2.json
@@ -43,6 +46,9 @@ flutter:
     - assets/bench/c83-rtc2-observation.v1.json
     - assets/bench/c83-rtc2-observation.v2.json
     - assets/bench/c852-authority-inspection.v1.json
+    - assets/bench/c862-report-inspection.v1.json
+    - assets/bench/c865-peer-inspection.v1.json
+    - assets/bench/c865-peer-inspection.v2.json
     - assets/bench/c853-authority-preparation.v1.json
     - assets/bench/c83-permanent-peer-handshake.v1.json
     - assets/bench/c841-phone-link-discovery.v1.txt
@@ -72,6 +78,12 @@ flutter:
     - assets/bench/claimed-firmware-update.v10.json
     - assets/bench/claimed-firmware-update.v11.json
     - assets/bench/claimed-firmware-update.v12.json
+    - assets/bench/claimed-firmware-update.v13.json
+    - assets/bench/claimed-firmware-update.v14.json
+    - assets/bench/claimed-firmware-update.v15.json
+    - assets/bench/claimed-link-firmware-update.v1.json
+    - assets/bench/claimed-link-firmware-update.v2.json
+    - assets/bench/claimed-link-firmware-update.v3.json
   fonts:
     - family: Excon
       fonts:

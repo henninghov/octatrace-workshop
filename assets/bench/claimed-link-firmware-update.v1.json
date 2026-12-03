@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "key": "c862-claimed-link-test-image-update",
+  "revision": 1,
+  "title": "Update the claimed LINK test firmware",
+  "scope": "Supervised LINK firmware installation for read-only confirmation storage inspection.",
+  "preconditions": [
+    "The operator is authorized, the registry record is claimed and provisioned, and the verified original public key is available.",
+    "Only the selected LINK is connected. The old application is running and supports the reviewed P1 proof.",
+    "The new role-specific application image is qualified, guarded and locally available. Retain local evidence before installing.",
+    "The user separately authorizes this exact firmware installation. Unknown report-region bytes must not be erased or prepared."
+  ],
+  "before_source": "b3ed68bbe9eb035000cff089336b4dfcbc9961697b9153c0c420ecc12ba99585",
+  "after_source": "d339c51597675cbd973f788734dcd94e825bfcc5233c8b003926306ba4713ee4",
+  "proof_runner_sha256": "ee9e0ce34d7dea32bc961140917075f0000a87aae09e4e408790c4f2060982ba",
+  "owner_dependency_guide_sha256": "8dae7a279f32e159a1bd47854818a1dd9b4bd6b9c5eeb1b154eae7c5c1fac7a2",
+  "after_artifact": "0bc865eceaab7ab16d4dadb58b746af7f5c9f69bc13f9af56110f27a3a5f9f5a",
+  "steps": [
+    {
+      "number": 1,
+      "actor": "tester",
+      "action": "Select the claimed LINK and confirm only it is connected.",
+      "expected": "Registry identity, role, current application target and expected builds match."
+    },
+    {
+      "number": 2,
+      "actor": "runner",
+      "action": "Save the attempt and verify a fresh identity proof using the existing server-verified public key.",
+      "expected": "The old firmware, identity, key and current boot match; a durable attempt is retained."
+    },
+    {
+      "number": 3,
+      "actor": "tester",
+      "action": "Enter Heltec USB bootloader, refresh and explicitly confirm the identified device and image.",
+      "expected": "The selected hardware matches the preflight and the operator reviews the application update."
+    },
+    {
+      "number": 4,
+      "actor": "runner",
+      "action": "Save the write intent, validate the image and install through the guarded firmware owner.",
+      "expected": "Only the qualified LINK application image is written; failure or interruption remains unresolved without automatic retry."
+    },
+    {
+      "number": 5,
+      "actor": "runner",
+      "action": "Verify a fresh identity proof after boot and compare the registry ownership.",
+      "expected": "The same identity and public key return with the new source and a different boot; ownership remains unchanged."
+    },
+    {
+      "number": 6,
+      "actor": "tester",
+      "action": "Review and retain the private update report.",
+      "expected": "The completed or incomplete attempt, proofs and installation evidence are retained locally."
+    }
+  ],
+  "limits": "The bootloader USB identifier is not a cryptographic proof. Physical preservation and interrupted-write recovery require device evidence. No ownership, provisioning or credential area mutation is part of this procedure.",
+  "role": "Link"
+}

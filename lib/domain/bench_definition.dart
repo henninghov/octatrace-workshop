@@ -40,6 +40,18 @@ final class BenchDefinition {
   static const authorityPreparationKey = 'c853-authority-preparation-device';
   static const authorityPreparationDigest =
       '8496d7d4ff9aa7b9a49220405e110cd02b693f7eefaa353d5115c9b7add00cc1';
+  static const reportAsset = 'assets/bench/c862-report-inspection.v1.json';
+  static const reportKey = 'c862-report-inspection-device';
+  static const reportDigest =
+      '8dae7a279f32e159a1bd47854818a1dd9b4bd6b9c5eeb1b154eae7c5c1fac7a2';
+  static const peerInspectionAsset =
+      'assets/bench/c865-peer-inspection.v1.json';
+  static const peerInspectionKey = 'c865-peer-inspection-device';
+  static const peerInspectionDigest =
+      '5706fdd60d182f7b8ba870da1f6156e71f3f94e915446ecac68bf56c584836a7';
+  static const peerStartupAsset = 'assets/bench/c865-peer-inspection.v2.json';
+  static const peerStartupDigest =
+      'edbce8eb731fe8930e9825e73275570a0a157d064403daf4d10e7f50f8a8caba';
   static const authorityKey = 'c852-authority-inspection-device';
   static const authorityDigest =
       'dbf267bcc97f61a4bbf6734fc9dd1c888162fbdd5c304d7d44f468e7678074fa';
@@ -99,6 +111,9 @@ final class BenchDefinition {
         snapshotDigest != pairedDigest &&
         snapshotDigest != recoveryDigest &&
         snapshotDigest != authorityDigest &&
+        snapshotDigest != reportDigest &&
+        snapshotDigest != peerInspectionDigest &&
+        snapshotDigest != peerStartupDigest &&
         snapshotDigest != authorityPreparationDigest &&
         snapshotDigest != rtc2Digest &&
         snapshotDigest != legacyRtc2Digest &&
@@ -123,6 +138,7 @@ final class BenchDefinition {
 
   final String snapshot;
   final String snapshotDigest;
+  bool get observesAuthorityStartup => snapshotDigest == peerStartupDigest;
   // Return a new view so edits by a caller cannot change the reviewed snapshot.
   Json get guide => jsonDecode(snapshot) as Json;
 

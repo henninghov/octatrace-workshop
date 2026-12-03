@@ -45,6 +45,15 @@ Future<void> main() async {
   final authorityGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.authorityAsset),
   );
+  final reportGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.reportAsset),
+  );
+  final peerInspectionGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.peerInspectionAsset),
+  );
+  final peerStartupGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.peerStartupAsset),
+  );
   final provisioner = ProcessProvisioningRunner(
     firmware,
     evidenceRoot,
@@ -84,6 +93,18 @@ Future<void> main() async {
       configured &&
       firmware.isNotEmpty &&
       await provisioner.supportsAuthorityInspection(authorityGuide);
+  final reportAvailable =
+      configured &&
+      firmware.isNotEmpty &&
+      await provisioner.supportsReportInspection(reportGuide);
+  final peerGuide = configured && firmware.isNotEmpty
+      ? await provisioner.selectPeerInspection([
+          peerStartupGuide,
+          peerInspectionGuide,
+        ])
+      : null;
+  final startupAvailable = peerGuide?.observesAuthorityStartup == true;
+  final peerAvailable = peerGuide != null;
   final rtc2Definition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.rtc2Asset),
   );
@@ -103,15 +124,28 @@ Future<void> main() async {
     await rootBundle.loadString(BenchDefinition.preparationAsset),
   );
   final updateGuide = await rootBundle.loadString(
-    authorityAvailable
+    startupAvailable
+        ? 'assets/bench/claimed-firmware-update.v15.json'
+        : peerAvailable
+        ? 'assets/bench/claimed-firmware-update.v14.json'
+        : reportAvailable
+        ? 'assets/bench/claimed-firmware-update.v13.json'
+        : authorityAvailable
         ? 'assets/bench/claimed-firmware-update.v12.json'
         : 'assets/bench/claimed-firmware-update.v11.json',
+  );
+  final linkUpdateGuide = await rootBundle.loadString(
+    startupAvailable
+        ? 'assets/bench/claimed-link-firmware-update.v3.json'
+        : peerAvailable
+        ? 'assets/bench/claimed-link-firmware-update.v2.json'
+        : 'assets/bench/claimed-link-firmware-update.v1.json',
   );
   final firmwareTestAdapter = await rootBundle.loadString(
     'tools/firmware_test_adapter.py',
   );
   final firmwareTestDefinition = await rootBundle.loadString(
-    'assets/bench/firmware-host-regression.v8.json',
+    'assets/bench/firmware-host-regression.v11.json',
   );
   final gateway = configured ? SupabaseGateway(url, key) : null;
   runApp(
@@ -138,6 +172,7 @@ Future<void> main() async {
                   ? ''
                   : '$firmware/build/test-venv/bin/python',
               firmwareFonts: firmwareFonts,
+              supportsClaimedLinkUpdate: peerAvailable || reportAvailable,
               claimedUpdateFactory: (account, device, article, current) =>
                   ClaimedUpdateSession(
                     account: account,
@@ -147,10 +182,16 @@ Future<void> main() async {
                     runner: provisioner,
                     prove: provisioner.proveUpdateIdentity,
                     store: journal,
-                    definition: authorityAvailable
-                        ? authorityGuide
-                        : inspectionDefinition,
-                    guideSnapshot: updateGuide,
+                    definition:
+                        peerGuide ??
+                        (reportAvailable
+                            ? reportGuide
+                            : authorityAvailable
+                            ? authorityGuide
+                            : inspectionDefinition),
+                    guideSnapshot: article.role == 'Link'
+                        ? linkUpdateGuide
+                        : updateGuide,
                     newId: newRequestId,
                     now: DateTime.now,
                     workshopFingerprint: workshopBundleFingerprint,
@@ -180,6 +221,9 @@ Future<void> main() async {
                 authorityDefinition: authorityAvailable ? authorityGuide : null,
                 authorityPreparationDefinition: authorityPreparation,
                 readAuthority: provisioner.readAuthority,
+                reportDefinition: reportAvailable ? reportGuide : null,
+                peerInspectionDefinition: peerGuide,
+                readReport: provisioner.readReport,
                 rtc2Definition: rtc2Definition,
                 readRtc2: provisioner.readRtc2,
                 cryptoKeysDefinition: cryptoKeysDefinition,

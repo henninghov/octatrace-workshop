@@ -101,12 +101,15 @@ final class BenchSession {
     this.cryptoReentryDefinition,
     this.cryptoKeysDefinition,
     this.authorityDefinition,
+    this.reportDefinition,
+    this.peerInspectionDefinition,
     this.authorityPreparationDefinition,
     this.rtc2Definition,
     this.pairedDefinition,
     this.recoveryDefinition,
     this.readPair,
     this.readAuthority,
+    this.readReport,
     this.readRtc2,
     this.readCryptoProbe,
     this.lookupPublicKey,
@@ -132,7 +135,10 @@ final class BenchSession {
   final BenchDefinition? cryptoProbeDefinition;
   final BenchDefinition? cryptoReentryDefinition;
   final BenchDefinition? cryptoKeysDefinition;
-  final BenchDefinition? authorityDefinition, authorityPreparationDefinition;
+  final BenchDefinition? authorityDefinition,
+      authorityPreparationDefinition,
+      reportDefinition,
+      peerInspectionDefinition;
   final BenchDefinition? rtc2Definition;
   final BenchDefinition? pairedDefinition;
   final BenchDefinition? recoveryDefinition;
@@ -140,6 +146,7 @@ final class BenchSession {
   BenchSession? _paired;
   bool get isPaired => BenchDefinition.isPairedKey(definition.guide['key']);
   final InspectionReader? readAuthority;
+  final InspectionReader? readReport;
   final InspectionReader? readRtc2;
   final InspectionReader? readCryptoProbe;
   static const startupChecks = [
@@ -181,11 +188,15 @@ final class BenchSession {
       definition.guide['key'] == 'c83-crypto-keys-device';
   bool get isAuthority =>
       definition.guide['key'] == BenchDefinition.authorityKey;
+  bool get isReport =>
+      definition.guide['key'] == BenchDefinition.reportKey ||
+      definition.guide['key'] == BenchDefinition.peerInspectionKey;
   bool get isRtc2 => definition.guide['key'] == 'c83-rtc2-observation-device';
   bool get isMeasuredDiagnostic =>
       isStartupDiagnostics ||
       isCryptoProbe ||
       isAuthority ||
+      isReport ||
       isRtc2 ||
       isPaired;
   bool get isInspection =>
@@ -219,6 +230,8 @@ final class BenchSession {
         value != cryptoReentryDefinition &&
         value != cryptoKeysDefinition &&
         value != authorityDefinition &&
+        value != reportDefinition &&
+        value != peerInspectionDefinition &&
         value != authorityPreparationDefinition &&
         value != rtc2Definition &&
         value != pairedDefinition &&
@@ -717,7 +730,9 @@ final class BenchSession {
       );
       late final Json frame;
       if (isMeasuredDiagnostic) {
-        final reader = isAuthority
+        final reader = isReport
+            ? readReport
+            : isAuthority
             ? readAuthority
             : isRtc2
             ? readRtc2

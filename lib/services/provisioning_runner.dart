@@ -103,8 +103,39 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     }
   }
 
-  Future<bool> supportsAuthorityInspection(BenchDefinition guide) async {
-    if (guide.snapshotDigest != BenchDefinition.authorityDigest) return false;
+  Future<bool> supportsAuthorityInspection(BenchDefinition guide) =>
+      _supportsStorageInspection(guide, report: false);
+
+  Future<bool> supportsReportInspection(BenchDefinition guide) =>
+      _supportsStorageInspection(guide, report: true);
+
+  Future<bool> supportsPeerInspection(BenchDefinition guide) =>
+      _supportsStorageInspection(guide, report: false, peer: true);
+
+  Future<BenchDefinition?> selectPeerInspection(
+    Iterable<BenchDefinition> reviewed,
+  ) async {
+    for (final guide in reviewed) {
+      if (await supportsPeerInspection(guide)) return guide;
+    }
+    return null;
+  }
+
+  Future<bool> _supportsStorageInspection(
+    BenchDefinition guide, {
+    required bool report,
+    bool peer = false,
+  }) async {
+    final startup = peer && guide.observesAuthorityStartup;
+    if (!startup &&
+        guide.snapshotDigest !=
+            (peer
+                ? BenchDefinition.peerInspectionDigest
+                : report
+                ? BenchDefinition.reportDigest
+                : BenchDefinition.authorityDigest)) {
+      return false;
+    }
     try {
       await _verifyRunnerFiles(guide.runnerFiles);
       for (final build in guide.builds) {
@@ -112,8 +143,13 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           '$firmwareRoot/build/bench-venv/bin/python',
           [
             '-B',
-            '$firmwareRoot/tools/authority_inspection.py',
+            '$firmwareRoot/tools/${startup
+                ? 'authority_startup'
+                : peer
+                ? 'peer_inspection'
+                : 'authority_inspection'}.py',
             '--check-image',
+            if (report) '--report',
           ],
         );
         final timer = Timer(timeout, () => process.kill(ProcessSignal.sigkill));
@@ -759,6 +795,102 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     }
     throw const ProvisioningFailure(
       'Authority storage reads did not confirm one stable result for this board.',
+    );
+  }
+
+  Future<Json> readReport(
+    String account,
+    ProvisionedIdentityRead read,
+    String publicKey, {
+    void Function(Json)? onDiagnostic,
+  }) async {
+    final startup = read.definition.observesAuthorityStartup;
+    final peer =
+        startup ||
+        read.definition.snapshotDigest == BenchDefinition.peerInspectionDigest;
+    if (!peer &&
+        read.definition.snapshotDigest != BenchDefinition.reportDigest) {
+      throw const BenchBlocked(
+        'Select the reviewed confirmation storage inspection.',
+      );
+    }
+    final selection = read.inspectionParameters(publicKey);
+    final result = await _execute(
+      account,
+      startup
+          ? 'authority-startup'
+          : peer
+          ? 'peer-inspection'
+          : 'report-inspection',
+      selection,
+      read.definition.runnerFiles,
+      onDiagnostic,
+    );
+    final observations = result['observations'] as List;
+    final measured = switch (observations) {
+      [_, {'startup': final Json frame}, _, _, _, _] when startup => frame,
+      _ => null,
+    };
+    final rows = measured != null
+        ? [observations.first, ...observations.skip(2)]
+        : observations;
+    if (rows case [
+      {'before_proof': final Json before},
+      {'scan': 1, 'frame': final Json first},
+      {'scan': 2, 'frame': final Json second},
+      {'after_proof': final Json after},
+      {'result': final Json summary},
+    ]) {
+      _checkBoundProofs(selection, before, after);
+      final state = first['state'];
+      final blankDigest = sha256
+          .convert(List<int>.filled((peer ? 6 : 3) * 4096, 0xff))
+          .toString();
+      if ((state == 'blank' || state == 'unknown') &&
+          (peer
+              ? (state == 'blank') == (summary['sha256'] == blankDigest)
+              : state != 'blank' || summary['sha256'] == blankDigest) &&
+          summary['classification'] == state &&
+          (!startup ||
+              (state == 'unknown' &&
+                  measured != null &&
+                  jsonEncode(measured) == jsonEncode(summary['startup']))) &&
+          summary['definition'] ==
+              (startup
+                  ? 'c865-peer-inspection.v2'
+                  : peer
+                  ? 'c865-peer-inspection.v1'
+                  : 'c862-report-inspection.v1') &&
+          summary['revision'] == (startup ? 2 : 1) &&
+          summary['outcome'] == 'passed' &&
+          summary['role'] == selection['role'] &&
+          summary['hardware'] == selection['hardware'] &&
+          summary['serial'] == selection['serial'] &&
+          summary['boot'] == before['boot'] &&
+          summary['build'] == selection['source'] &&
+          summary['artifact'] == selection['artifact'] &&
+          summary['sha256'] is String &&
+          hexId(summary['sha256'] as String, 64) &&
+          first['request'] != second['request'] &&
+          [first, second].every(
+            (scan) =>
+                scan['type'] == (peer ? 'peer_storage' : 'report_storage') &&
+                scan['inspection_version'] == 1 &&
+                scan['busy'] == false &&
+                scan['request'] is int &&
+                scan['request'] > 0 &&
+                scan['boot'] == before['boot'] &&
+                scan['role'] == selection['role'] &&
+                scan['hardware'] == selection['hardware'] &&
+                scan['build'] == selection['source'] &&
+                scan['state'] == state &&
+                scan['sha256'] == summary['sha256'],
+          )) {
+        return {...summary, ...result};
+      }
+    }
+    throw ProvisioningFailure(
+      '${peer ? 'Peer credential' : 'Confirmation'} storage reads did not confirm one stable result for this board.',
     );
   }
 
@@ -1580,6 +1712,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           'credential-readiness',
           'startup-diagnostics',
           'authority-inspection',
+          'report-inspection',
+          'peer-inspection',
+          'authority-startup',
           'rtc2-observe',
           'connection-bench',
           'connection-recovery',
@@ -1622,13 +1757,21 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           ]
         : command == 'credential-delivery'
         ? ['-B', '$firmwareRoot/tools/credential_delivery.py']
+        : command == 'peer-inspection'
+        ? ['-B', '$firmwareRoot/tools/peer_inspection.py']
+        : command == 'authority-startup'
+        ? ['-B', '$firmwareRoot/tools/authority_startup.py']
         : pairedCommand
         ? [
             '-B',
             '$firmwareRoot/tools/${command == 'connection-recovery' ? 'connection_recovery.py' : 'connection_bench.py'}',
           ]
-        : command == 'authority-inspection'
-        ? ['-B', '$firmwareRoot/tools/authority_inspection.py']
+        : command == 'authority-inspection' || command == 'report-inspection'
+        ? [
+            '-B',
+            '$firmwareRoot/tools/authority_inspection.py',
+            if (command == 'report-inspection') '--report',
+          ]
         : command == 'rtc2-observe'
         ? ['-B', '$firmwareRoot/tools/rtc2_observe.py', 'quick']
         : command == 'startup-diagnostics'
@@ -1649,6 +1792,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     String? input;
     if (pairedCommand ||
         command == 'authority-inspection' ||
+        command == 'report-inspection' ||
+        command == 'peer-inspection' ||
+        command == 'authority-startup' ||
         command == 'rtc2-observe' ||
         command == 'startup-diagnostics' ||
         command == 'crypto-probe' ||
@@ -1902,6 +2048,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
             command == 'credential-inspection' ||
             command == 'credential-readiness' ||
             command == 'authority-inspection' ||
+            command == 'report-inspection' ||
+            command == 'peer-inspection' ||
+            command == 'authority-startup' ||
             command == 'rtc2-observe' ||
             command == 'startup-diagnostics' ||
             command == 'crypto-probe' ||
@@ -1962,6 +2111,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
       final decoded = utf8.decode(output[0] as List<int>);
       if (command == 'rtc2-observe' ||
           command == 'authority-inspection' ||
+          command == 'report-inspection' ||
+          command == 'peer-inspection' ||
+          command == 'authority-startup' ||
           pairedCommand) {
         return {
           'observations': [

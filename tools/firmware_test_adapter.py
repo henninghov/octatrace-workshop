@@ -21,7 +21,11 @@ THIRD_DEFINITION_SHA256 = '8c4ee9eec754cb991320c85dc788a31ec35686d226cb8cd85c308
 FOURTH_DEFINITION_SHA256 = '9b7a6672f76c8063ecfd4508eaf14d654ed0368243191a2be1bd833381ff2144'
 FIFTH_DEFINITION_SHA256 = '3a683438374cdde4251e1e6fb7fa588f450b8aa8a9ef6674b06d77dffe615369'
 SIXTH_DEFINITION_SHA256 = 'dccff7e6b0ff50cef98efde688ac6d28e79e8680e187b5c70491f49371f54d78'
-DEFINITION_SHA256 = '1a13e143fd5639247726a4197625cc241f316e2eb4c00655b427c223777713b8'
+SEVENTH_DEFINITION_SHA256 = '1a13e143fd5639247726a4197625cc241f316e2eb4c00655b427c223777713b8'
+EIGHTH_DEFINITION_SHA256 = 'ed0188af403b5f5232ea19b692c008b8b5c56c1d9726b599367aeb8c8126dfd5'
+NINTH_DEFINITION_SHA256 = '2d0ff32bcd7fc24bf56bd0a5a72f6ccdb7bf4b416becd10aefb7e814967246d2'
+TENTH_DEFINITION_SHA256 = '645032de0c00c5502ee404a97403d00111c1e9212fa240fc6fb6a968a555955a'
+DEFINITION_SHA256 = '74163062dc9d3849ab7553b1a53db0e89bd393a5d3ffc1984a9928c030dd085f'
 CHECKS = {
     'authorityStorage': ('check_authority_storage.py', 'authority-storage'),
     'claimQr': ('check_claim_qr.py', 'claim-qr'),
@@ -34,6 +38,7 @@ CHECKS = {
     'authorityResources': ('check_authority_resources.py', 'authority-resources'),
     'fieldResources': ('check_field_resources.py', 'field-resources'),
     'authorityLayout': ('check_authority_layout.py', None),
+    'authorityRecoveryOutcome': ('check_credential_wire.py', None),
 }
 SESSION_CASES = ('wire', 'journal', 'participant', 'coordinator', 'attempt', 'flash',
                  'core_radio', 'link_radio', 'bluetooth', 'phone_channel', 'phone_handler')
@@ -164,7 +169,8 @@ def check_owner_report(root, attempt, suite, log, source, inputs):
         return report
     item = json.loads(log.read_text(errors='strict').splitlines()[-1])
     report = Path(item['report']).resolve()
-    output = attempt / 'qualification' if suite in {'setupTransfer', 'authorityLayout'} else root / 'build' / CHECKS[suite][1]
+    output = (attempt / 'qualification' if suite in {'setupTransfer', 'authorityLayout', 'authorityRecoveryOutcome'}
+              else root / 'build' / CHECKS[suite][1])
     output = output.resolve()
     if not report.is_relative_to(output) or report.name != 'results.json':
         raise ValueError('Qualification report is outside its reviewed output')
@@ -174,17 +180,25 @@ def check_owner_report(root, attempt, suite, log, source, inputs):
     files = evidence.get('source_files_sha256' if suite == 'setupTransfer' else 'source_files')
     if not isinstance(files, dict) or not files or any(inputs.get(k) != v for k, v in files.items()):
         raise ValueError('Qualification inputs differ from the firmware source')
-    if suite in {'fieldHandshake', 'fieldResources', 'authorityResources', 'authorityLayout'}:
+    if suite in {'fieldHandshake', 'fieldResources', 'authorityResources', 'authorityLayout', 'authorityRecoveryOutcome'}:
         if evidence.get('source_id') != source:
             raise ValueError('Qualification source differs')
     elif suite != 'setupTransfer':
         digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
         if evidence.get('contract_input_id') != digest or report.parent.name != digest:
             raise ValueError('Qualification contract identity differs')
+    if suite == 'authorityRecoveryOutcome':
+        checks = evidence.get('fixture_checks')
+        if (evidence.get('scope') != 'synthetic_recovery_outcome' or evidence.get('physical') != 'not run'
+                or evidence.get('contract_revision') != 1 or evidence.get('unit_tests') != 6
+                or evidence.get('contract_roles') != ['Link', 'Core']
+                or not isinstance(checks, dict) or set(checks) != {'clear_interruption_outcome', 'guided_retry'}
+                or any(not isinstance(lines, list) or not lines for lines in checks.values())):
+            raise ValueError('Recovery fixture evidence is incomplete')
     return report
 
 
-def execute(root, python, fonts, suite, definition, definition_hash, attempt, operator, workshop_fingerprint):
+def execute(root, python, fonts, suite, definition, definition_hash, attempt, operator, workshop_fingerprint, retry_of=None):
     """Execute only a fixed suite, with an independently saved start/result."""
     if suite not in {'tooling', 'host', *CHECKS}:
         raise ValueError('Unknown firmware test suite')
@@ -193,11 +207,12 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
     if not re.fullmatch(r'[0-9a-f]{64}', workshop_fingerprint):
         raise ValueError('Workshop bundle fingerprint required')
     if (definition.get('key') != 'firmware-host-regression' or
-            definition.get('revision') not in {1, 2, 3, 4, 5, 6, 7, 8} or
+            definition.get('revision') not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11} or
             (suite in CHECKS and definition.get('revision') < 2) or
             (suite == 'sessionControl' and definition.get('revision') < 3) or
             (suite in {'authorityResources', 'fieldResources'} and definition.get('revision') < 4) or
-            (suite == 'authorityLayout' and definition.get('revision') < 6)):
+            (suite == 'authorityLayout' and definition.get('revision') < 6) or
+            (suite == 'authorityRecoveryOutcome' and definition.get('revision') != 11)):
         raise ValueError('Unexpected firmware test definition')
     definition_bytes = json.dumps(definition, indent=2).encode() + b'\n'
     if hashlib.sha256(definition_bytes).hexdigest() != definition_hash:
@@ -205,6 +220,13 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
     root, python, attempt = root.resolve(), python.absolute(), attempt.absolute()
     if not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', attempt.name):
         raise ValueError('Attempt UUID required')
+    if retry_of is not None:
+        if (suite != 'authorityRecoveryOutcome' or retry_of == attempt.name or
+                not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', retry_of)):
+            raise ValueError('Invalid recovery fixture retry link')
+        prior = inspect_attempt(attempt.parent / retry_of, definition_hash, operator)
+        if prior['suite'] != suite or prior['status'] not in {'failed', 'cancelled', 'incomplete'}:
+            raise ValueError('Retry requires an unfinished recovery fixture attempt')
     if attempt.exists():
         raise FileExistsError('Attempt already exists')
     attempt.mkdir(mode=0o700, parents=False)
@@ -213,6 +235,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
                'workshop_fingerprint': workshop_fingerprint,
                'definition_sha256': definition_hash, 'started_unix': time.time(),
                'scope': 'Host checks only; no device or physical result'}
+    if retry_of is not None:
+        started['retry_of'] = retry_of
     publish(attempt / 'started.json', started)
     result = dict(started)
     process = None
@@ -331,7 +355,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
             if not prior_report.is_relative_to((root / 'build/host').resolve()):
                 raise ValueError('Prerequisite host report is outside the firmware checkout')
             prior = json.loads(prior_report.read_text())
-            if prior.get('result') != 'pass' or prior.get('source_id') != before or prior.get('cpp_cases_per_role') != 128:
+            if (prior.get('result') != 'pass' or prior.get('source_id') != before or
+                    prior.get('cpp_cases_per_role') != definition.get('cpp_cases_per_role', 128)):
                 raise ValueError('Prerequisite host report differs from this source')
             prior_bytes = prior_report.read_bytes()
             result['prerequisite_report_sha256'] = hashlib.sha256(prior_bytes).hexdigest()
@@ -391,6 +416,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
         if suite == 'authorityLayout':
             command += ['--baseline', str(root / 'tests/baselines/c433-authority-layout.v1.json'),
                         '--coverage', str(attempt / 'layout-coverage.data'), '--output', str(attempt / 'qualification')]
+        if suite == 'authorityRecoveryOutcome':
+            command += ['--recovery-outcome-output', str(attempt / 'qualification')]
         log = attempt / 'output.log'
         code = run_logged(command, log)
         result['log_sha256'] = file_hash(log)
@@ -456,7 +483,7 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
     started = json.loads((attempt / 'started.json').read_text())
     if expected_definition is None:
         expected_definition = started.get('definition_sha256')
-        if expected_definition not in {LEGACY_DEFINITION_SHA256, SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, DEFINITION_SHA256}:
+        if expected_definition not in {LEGACY_DEFINITION_SHA256, SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, DEFINITION_SHA256}:
             raise ValueError('Unknown firmware test definition')
     if (started.get('definition_sha256') != expected_definition or started.get('status') != 'running' or
             started.get('id') != attempt.name or
@@ -467,12 +494,17 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
             (operator is not None and started['operator'] != operator)):
         raise ValueError('Invalid saved firmware attempt')
     completed_file = attempt / 'completed.json'
+    retry_of = started.get('retry_of')
+    if retry_of is not None and (started.get('suite') != 'authorityRecoveryOutcome' or retry_of == attempt.name or
+            not isinstance(retry_of, str) or not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', retry_of)):
+        raise ValueError('Invalid saved recovery fixture retry link')
     if not completed_file.is_file():
         return {**started, 'status': 'incomplete',
                 'reason': 'No final result is saved; the run may still be active or was interrupted.'}
     result = json.loads(completed_file.read_text())
     if (result.get('id') != started.get('id') or result.get('suite') != started.get('suite') or
             result.get('operator') != started.get('operator') or
+            result.get('retry_of') != retry_of or
             result.get('workshop_fingerprint') != started.get('workshop_fingerprint') or
             result.get('definition_sha256') != expected_definition or
             result.get('status') not in {'passed', 'failed', 'cancelled'}):
@@ -498,7 +530,7 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
             if result['status'] != 'passed' and not (attempt / name).exists():
                 continue
             raise ValueError('Saved firmware evidence differs: ' + name)
-    if (result['status'] == 'passed' and expected_definition in {SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, DEFINITION_SHA256} and
+    if (result['status'] == 'passed' and expected_definition in {SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, DEFINITION_SHA256} and
             ((attempt / 'source-inputs.json').is_symlink() or
              not (attempt / 'source-inputs.json').is_file() or
              file_hash(attempt / 'source-inputs.json') != result['firmware_source_id'])):
@@ -536,6 +568,7 @@ def main():
     parser.add_argument('--workshop-fingerprint')
     parser.add_argument('--suite', choices=['tooling', 'host', *CHECKS])
     parser.add_argument('--destination', type=Path)
+    parser.add_argument('--retry-of')
     args = parser.parse_args()
     if args.operation == 'inspect':
         print(json.dumps(inspect_attempt(args.attempt, operator=args.operator)))
@@ -551,7 +584,7 @@ def main():
         raise ValueError('Firmware test definition digest mismatch')
     definition = json.loads(args.definition.read_text())
     result = execute(args.root, args.python, args.fonts, args.suite, definition,
-                     args.definition_sha256, args.attempt, args.operator, args.workshop_fingerprint)
+                     args.definition_sha256, args.attempt, args.operator, args.workshop_fingerprint, args.retry_of)
     print(json.dumps(result))
     return 0 if result['status'] == 'passed' else 1
 

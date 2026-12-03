@@ -7,6 +7,9 @@ class FakeFirmwareChecks implements FirmwareChecks {
   Completer<Json>? pending;
   FirmwareHostSuite? selectedSuite;
   String? account, selectedAttempt, exportFolder;
+  String? priorAttempt;
+  @override
+  final recoveryFixtureSteps = const ['Run with synthetic fixtures.'];
   var cancels = 0;
   bool fail = false;
   final reports = <Json>[
@@ -33,9 +36,11 @@ class FakeFirmwareChecks implements FirmwareChecks {
     required String firmwareRoot,
     required String python,
     required String fonts,
+    String? retryOf,
   }) {
     this.account = account;
     selectedSuite = suite;
+    priorAttempt = retryOf;
     if (fail) return Future.error(StateError('synthetic run error'));
     pending = Completer<Json>();
     return pending!.future;

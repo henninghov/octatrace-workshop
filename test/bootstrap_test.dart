@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:octatrace_workshop/domain/bench_definition.dart';
 import 'package:octatrace_workshop/main.dart' as entry;
 import 'package:octatrace_workshop/ui/workshop_app.dart';
 
@@ -23,10 +24,20 @@ void main() {
     // SDK worker-isolate teardown must run in the real async zone, rather
     // than wait on fake-clock microtasks from inside runAsync.
     if (controller != null) {
-      expect(
-        controller.benchFactory!('test-account').definition.guide['revision'],
-        2,
-      );
+      final bench = controller.benchFactory!('test-account');
+      expect(bench.definition.guide['revision'], 2);
+      if (const bool.fromEnvironment('VERIFY_PEER_BUNDLE')) {
+        expect(
+          bench.peerInspectionDefinition?.snapshotDigest,
+          BenchDefinition.peerInspectionDigest,
+        );
+      }
+      if (const bool.fromEnvironment('VERIFY_AUTHORITY_STARTUP_BUNDLE')) {
+        expect(
+          bench.peerInspectionDefinition?.snapshotDigest,
+          BenchDefinition.peerStartupDigest,
+        );
+      }
       await tester.runAsync(() async {
         controller.dispose();
         await controller.closed;

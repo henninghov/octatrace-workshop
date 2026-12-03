@@ -90,6 +90,45 @@ void main() {
     expect(find.textContaining('Reports could not be opened'), findsOneWidget);
   });
 
+  testWidgets('recovery fixtures show the guide and link a retry', (
+    tester,
+  ) async {
+    final fake = FakeFirmwareChecks();
+    await open(tester, fake);
+    await tester.tap(find.byKey(const ValueKey('firmware-test-suite')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Authority recovery outcome fixtures').last);
+    await tester.pumpAndSettle();
+    expect(find.text('1. Run with synthetic fixtures.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Run firmware tests'));
+    await tester.tap(find.text('Run firmware tests'));
+    await tester.pump();
+    expect(fake.selectedSuite, FirmwareHostSuite.authorityRecoveryOutcome);
+    fake.pending!.complete({
+      'attempt': 'fixture-1',
+      'suite': 'authorityRecoveryOutcome',
+      'status': 'failed',
+    });
+    await tester.pumpAndSettle();
+    final retry = find.text('Retry selected fixture run');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(fake.priorAttempt, 'fixture-1');
+    fake.pending!.complete({
+      'attempt': 'fixture-2',
+      'suite': 'authorityRecoveryOutcome',
+      'status': 'passed',
+      'retry_of': 'fixture-1',
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Retry of fixture-1'), findsOneWidget);
+    expect(find.text('Status: passed'), findsOneWidget);
+    expect(retry, findsNothing);
+  });
+
   testWidgets('resource entries remain reachable in a short viewport', (
     tester,
   ) async {

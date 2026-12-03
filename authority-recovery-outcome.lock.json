@@ -1,0 +1,11 @@
+{
+  "profile": "octatrace-authority-recovery-outcome",
+  "version": 1,
+  "source_repository": "octatrace-firmware",
+  "path": "vendor/authority-recovery-outcome",
+  "files": {
+    "observation.schema.json": "26658133fe3df54e5493a18350716fad50e3c285d38a373e210f9412cf719fc5",
+    "reference.py": "654c5281fe7008b2b3c17b44be112b36ad77e9adae63d3ce3d4d25f707f552f2"
+  },
+  "test_sha256": "fda508621fe43258fb5934c6c9f83ebfbfff5605047ea1321250be95b754126b"
+}

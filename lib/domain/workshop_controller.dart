@@ -29,6 +29,7 @@ final class WorkshopController extends ChangeNotifier {
     this.provisioner,
     this.benchFactory,
     this.claimedUpdateFactory,
+    this.supportsClaimedLinkUpdate = false,
     this.firmwareChecks,
     this.firmwareRoot = '',
     this.firmwarePython = '',
@@ -50,6 +51,7 @@ final class WorkshopController extends ChangeNotifier {
     bool Function(),
   )?
   claimedUpdateFactory;
+  final bool supportsClaimedLinkUpdate;
   BenchSession? bench;
 
   Future<void> enterBench() => action(() async {

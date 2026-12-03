@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Octatrace authority recovery outcome observation, revision 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "operation", "attempt_uuid", "worker", "inspection"],
+  "properties": {
+    "v": {"const": 1},
+    "operation": {"$ref": "#/$defs/operation"},
+    "attempt_uuid": {"$ref": "#/$defs/uuid"},
+    "worker": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["operation", "attempt_uuid", "result"],
+      "properties": {
+        "operation": {"$ref": "#/$defs/operation"},
+        "attempt_uuid": {"$ref": "#/$defs/uuid"},
+        "result": {"enum": ["installed", "unchanged", "full", "recovery_required", "interrupted", "rejected", "assistance_required"]}
+      }
+    },
+    "inspection": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["operation", "position"],
+      "properties": {
+        "operation": {"$ref": "#/$defs/operation"},
+        "position": {"enum": ["unavailable", "review", "report_pending", "unchanged_base", "matching_pending", "complete"]}
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string", "minLength": 36, "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "digest": {
+      "type": "string", "minLength": 64, "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$", "not": {"pattern": "^0+$"}
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "target_uuid", "delivery_uuid", "intent_sha256"],
+      "properties": {
+        "role": {"enum": ["Link", "Core"]},
+        "target_uuid": {"$ref": "#/$defs/uuid"},
+        "delivery_uuid": {"$ref": "#/$defs/uuid"},
+        "intent_sha256": {"$ref": "#/$defs/digest"}
+      }
+    }
+  }
+}

@@ -42,16 +42,53 @@ class FirmwareTestAdapterTest(unittest.TestCase):
         self.fonts.mkdir()
         self.counter = 0
 
-    def run_attempt(self, suite='tooling'):
+    def run_attempt(self, suite='tooling', retry_of=None):
         self.counter += 1
         attempt = self.base / ('00000000-0000-4000-8000-' + str(self.counter).zfill(12))
         digest = adapter.hashlib.sha256((json.dumps(self.definition, indent=2) + '\n').encode()).hexdigest()
         result = adapter.execute(self.root, Path(sys.executable), self.fonts, suite,
-                                 self.definition, digest, attempt, OPERATOR, 'c' * 64)
+                                 self.definition, digest, attempt, OPERATOR, 'c' * 64, retry_of)
         self.assertTrue((attempt / 'started.json').is_file())
         self.assertEqual(json.loads((attempt / 'completed.json').read_text()), result)
         self.assertEqual((attempt.stat().st_mode & 0o777), 0o700)
         return result, attempt
+
+    def test_recovery_fixture_retains_failed_attempt_and_links_retry(self):
+        owner = self.root / 'tools/check_credential_wire.py'
+        owner.write_text(
+            'import json,pathlib,sys\nfrom test_host import ROOT,source_id\n'
+            'folder=pathlib.Path(sys.argv[sys.argv.index("--recovery-outcome-output")+1]);folder.mkdir()\n'
+            'if (ROOT/"fail").exists(): print("fixture interrupted");sys.exit(7)\n'
+            'source,files=source_id(); p=folder/"results.json"\n'
+            'p.write_text(json.dumps({"result":"pass","source_id":source,"source_files":files,'
+            '"scope":"synthetic_recovery_outcome","physical":"not run","contract_revision":1,"unit_tests":6,'
+            '"contract_roles":["Link","Core"],"fixture_checks":{"clear_interruption_outcome":["clear"],'
+            '"guided_retry":["guided"]}}));print(json.dumps({"result":"pass","report":str(p)}))\n'
+        )
+        host = self.root / 'tools/test_host.py'
+        host.write_text('import hashlib,json,pathlib\nROOT=pathlib.Path(__file__).resolve().parents[1]\n'
+                        'def source_id():\n d={"marker":hashlib.sha256((ROOT/"marker").read_bytes()).hexdigest()}\n'
+                        ' return hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest(),d\n')
+        self.definition['runner_pins'].update(
+            {str(path.relative_to(self.root)): adapter.file_hash(path) for path in (host, owner)})
+        self.definition['revision'] = 11
+        fail = self.root / 'fail'
+        fail.touch()
+        result, first = self.run_attempt('authorityRecoveryOutcome')
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('fixture interrupted', (first / 'output.log').read_text())
+        fail.unlink()
+        result, second = self.run_attempt('authorityRecoveryOutcome', first.name)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(result['retry_of'], first.name)
+        self.assertEqual(adapter.inspect_attempt(first, result['definition_sha256'], OPERATOR)['status'], 'failed')
+        exported = self.base / 'export.json'
+        adapter.export_attempt(second, exported, result['definition_sha256'], OPERATOR)
+        bundle = json.loads(exported.read_text())
+        self.assertEqual(bundle['report']['retry_of'], first.name)
+        self.assertEqual(json.loads(bundle['evidence']['runner-report.json'])['physical'], 'not run')
+        with self.assertRaisesRegex(ValueError, 'unfinished'):
+            self.run_attempt('authorityRecoveryOutcome', second.name)
 
     def test_both_fixed_suites_run_and_keep_source_bound_reports(self):
         for suite in ['tooling', 'host']:
@@ -62,6 +99,27 @@ class FirmwareTestAdapterTest(unittest.TestCase):
             self.assertEqual(result['discovered_python_cases'], 2)
             self.assertEqual(result['log_sha256'], adapter.file_hash(attempt / 'output.log'))
             self.assertIn('no device', result['scope'])
+
+    def test_revision_nine_runs_and_retains_the_source_inventory(self):
+        host = self.root / 'tools/test_host.py'
+        host.write_text('import hashlib,json,pathlib\nROOT=pathlib.Path(__file__).resolve().parents[1]\n'
+                        'def source_id():\n d={"marker":hashlib.sha256((ROOT/"marker").read_bytes()).hexdigest()}\n'
+                        ' return hashlib.sha256(json.dumps(d,sort_keys=True).encode()).hexdigest(),d\n')
+        self.definition['runner_pins']['tools/test_host.py'] = adapter.file_hash(host)
+        self.definition['revision'] = 10
+        result, attempt = self.run_attempt('tooling')
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(json.loads((attempt/'source-inputs.json').read_text())['marker'],
+                         adapter.file_hash(self.root/'marker'))
+
+    def test_historical_seven_eight_and_nine_attempts_remain_readable(self):
+        for number, digest in enumerate((adapter.SEVENTH_DEFINITION_SHA256, adapter.EIGHTH_DEFINITION_SHA256, adapter.NINTH_DEFINITION_SHA256), 1):
+            attempt = self.base / ('00000000-0000-4000-8000-' + str(number).zfill(12))
+            attempt.mkdir()
+            (attempt/'started.json').write_text(json.dumps({'id': attempt.name, 'status': 'running',
+                'definition_sha256': digest, 'operator': OPERATOR, 'workshop_fingerprint': 'c'*64, 'suite': 'tooling'}))
+            result = adapter.inspect_attempt(attempt, operator=OPERATOR)
+            self.assertEqual(result['status'], 'incomplete')
 
     def test_tooling_receives_the_selected_font_directory(self):
         runner = self.root / 'tools/test_tooling.py'
