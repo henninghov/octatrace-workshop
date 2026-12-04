@@ -10,6 +10,10 @@ class FakeFirmwareChecks implements FirmwareChecks {
   String? priorAttempt;
   @override
   final recoveryFixtureSteps = const ['Run with synthetic fixtures.'];
+  @override
+  final confirmationFixtureSteps = const ['Run the retained report fixtures.'];
+  @override
+  final confirmationDeviceSteps = const ['Verify authorized device builds.'];
   var cancels = 0;
   bool fail = false;
   final reports = <Json>[

@@ -15,11 +15,14 @@ enum FirmwareHostSuite {
   fieldResources,
   authorityLayout,
   authorityRecoveryOutcome,
+  installationConfirmation,
 }
 
 /// Host qualification is independent of the device and UI adapters.
 abstract interface class FirmwareChecks {
   List<String> get recoveryFixtureSteps;
+  List<String> get confirmationFixtureSteps;
+  List<String> get confirmationDeviceSteps;
 
   Future<Json> run({
     required String account,

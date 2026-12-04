@@ -145,7 +145,7 @@ Future<void> main() async {
     'tools/firmware_test_adapter.py',
   );
   final firmwareTestDefinition = await rootBundle.loadString(
-    'assets/bench/firmware-host-regression.v11.json',
+    'assets/bench/firmware-host-regression.v12.json',
   );
   final gateway = configured ? SupabaseGateway(url, key) : null;
   runApp(

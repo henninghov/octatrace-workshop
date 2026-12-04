@@ -33,8 +33,10 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
   final Future<bool> Function(String) protect;
   final Duration timeout, cancelTimeout;
   static const adapterDigest =
-      'e4a14aa9f9edf051a6ef3c9b07793b1814539ddbfe128c9c3bf54dd9777c4577';
+      'e77724f53019a590410ed9d4711bcfe5730168ff71d46a3a87c679725f65af71';
   static const definitionDigest =
+      '6ef856b6169ee447682a2be7a15f1a0b88aa51e471bcd71004cc54be1298ad64';
+  static const eleventhDefinitionDigest =
       '74163062dc9d3849ab7553b1a53db0e89bd393a5d3ffc1984a9928c030dd085f';
   static const tenthDefinitionDigest =
       '645032de0c00c5502ee404a97403d00111c1e9212fa240fc6fb6a968a555955a';
@@ -59,6 +61,7 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
   // Keep reviewed older adapters here when publishing a new revision.
   static const reviewedAdapterDigests = {
     adapterDigest,
+    'e4a14aa9f9edf051a6ef3c9b07793b1814539ddbfe128c9c3bf54dd9777c4577',
     '8a00cada6d0cb8f8ce714209c07e8da8ef444899b7acbedd968e12189d5896d8',
     '066a4441ee8aeb982c5522bb9765476e86ec19251c7d33a7682d211d74f0c63b',
     '9fe55512f8762069c049957ec0c4297b54519c074c86f9d11af3542dd6c39a5d',
@@ -79,18 +82,33 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
   bool _cancelled = false;
 
   @override
-  late final List<String> recoveryFixtureSteps = _loadRecoveryFixtureSteps();
+  late final List<String> recoveryFixtureSteps = _loadFixtureSteps(
+    FirmwareHostSuite.authorityRecoveryOutcome,
+    'tester_steps',
+  );
 
-  List<String> _loadRecoveryFixtureSteps() {
+  @override
+  late final List<String> confirmationFixtureSteps = _loadFixtureSteps(
+    FirmwareHostSuite.installationConfirmation,
+    'tester_steps',
+  );
+
+  @override
+  late final List<String> confirmationDeviceSteps = _loadFixtureSteps(
+    FirmwareHostSuite.installationConfirmation,
+    'device_steps',
+  );
+
+  List<String> _loadFixtureSteps(FirmwareHostSuite suite, String field) {
     if (sha256.convert(utf8.encode(definition)).toString() !=
         definitionDigest) {
       throw const FormatException('Reviewed host test definition differs');
     }
     final entries = (jsonDecode(definition) as Json)['suites'] as List;
-    final recovery = entries.cast<Json>().singleWhere(
-      (entry) => entry['id'] == FirmwareHostSuite.authorityRecoveryOutcome.name,
+    final entry = entries.cast<Json>().singleWhere(
+      (entry) => entry['id'] == suite.name,
     );
-    return List<String>.unmodifiable(recovery['tester_steps'] as List);
+    return List<String>.unmodifiable(entry[field] as List);
   }
 
   static Future<bool> _protect(String path) async =>
@@ -226,6 +244,7 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(source) ||
         !{
           definitionDigest,
+          eleventhDefinitionDigest,
           tenthDefinitionDigest,
           ninthDefinitionDigest,
           eighthDefinitionDigest,
@@ -336,6 +355,7 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
         final coverage = report['coverage'];
         if (!{
               definitionDigest,
+              eleventhDefinitionDigest,
               tenthDefinitionDigest,
               ninthDefinitionDigest,
               eighthDefinitionDigest,
@@ -388,12 +408,29 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
           );
         }
       } else if (suite == FirmwareHostSuite.authorityRecoveryOutcome.name) {
-        if (selectedDefinition != definitionDigest ||
+        if (!{
+              definitionDigest,
+              eleventhDefinitionDigest,
+            }.contains(selectedDefinition) ||
             report['source_id'] != source ||
             report['contract_revision'] != 1 ||
             report['scope'] != 'synthetic_recovery_outcome' ||
             report['physical'] != 'not run') {
           throw const FormatException('Saved recovery fixture scope differs');
+        }
+      } else if (suite == FirmwareHostSuite.installationConfirmation.name) {
+        await read(
+          'qualification-evidence.json',
+          result['qualification_evidence_sha256'],
+        );
+        if (selectedDefinition != definitionDigest ||
+            report['source_id'] != source ||
+            report['checkpoint'] != 'C8.7.3' ||
+            report['scope'] != 'file-backed host fixture' ||
+            report['physical'] != 'pending') {
+          throw const FormatException(
+            'Saved confirmation fixture scope differs',
+          );
         }
       } else if (suite != 'host' && suite != 'tooling') {
         final files = (suite == 'setupTransfer'
@@ -447,6 +484,7 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
           final resource = report['resource_probe'];
           if (!{
                 definitionDigest,
+                eleventhDefinitionDigest,
                 tenthDefinitionDigest,
                 ninthDefinitionDigest,
                 eighthDefinitionDigest,
@@ -493,6 +531,7 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
           final coverage = report['coverage'];
           if (!{
                 definitionDigest,
+                eleventhDefinitionDigest,
                 tenthDefinitionDigest,
                 ninthDefinitionDigest,
                 eighthDefinitionDigest,
@@ -628,7 +667,10 @@ final class ProcessFirmwareChecks implements FirmwareChecks {
       );
     }
     if (retryOf != null &&
-        (suite != FirmwareHostSuite.authorityRecoveryOutcome ||
+        (!{
+              FirmwareHostSuite.authorityRecoveryOutcome,
+              FirmwareHostSuite.installationConfirmation,
+            }.contains(suite) ||
             !_id.hasMatch(retryOf))) {
       throw const FormatException('Invalid recovery fixture retry link');
     }

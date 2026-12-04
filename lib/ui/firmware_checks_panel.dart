@@ -220,6 +220,10 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
             value: FirmwareHostSuite.authorityRecoveryOutcome,
             child: Text('Authority recovery outcome fixtures'),
           ),
+          DropdownMenuItem(
+            value: FirmwareHostSuite.installationConfirmation,
+            child: Text('Installation confirmation fixtures'),
+          ),
         ],
         onChanged: busy
             ? null
@@ -242,6 +246,19 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
       if (suite == FirmwareHostSuite.authorityRecoveryOutcome)
         for (final (index, step) in widget.checks.recoveryFixtureSteps.indexed)
           Text('${index + 1}. $step'),
+      if (suite == FirmwareHostSuite.installationConfirmation) ...[
+        for (final (index, step)
+            in widget.checks.confirmationFixtureSteps.indexed)
+          Text('${index + 1}. $step'),
+        ExpansionTile(
+          title: const Text('Device handoff · revision 12'),
+          children: [
+            for (final (index, step)
+                in widget.checks.confirmationDeviceSteps.indexed)
+              ListTile(title: Text('${index + 1}. $step')),
+          ],
+        ),
+      ],
       Wrap(
         spacing: 12,
         children: [
@@ -298,7 +315,10 @@ class _FirmwareChecksPanelState extends State<FirmwareChecksPanel> {
         if (report!['workshop_fingerprint'] != null)
           SelectableText('Workshop build: ${report!['workshop_fingerprint']}'),
         if (report!['reason'] != null) Text('Reason: ${report!['reason']}'),
-        if (suite == FirmwareHostSuite.authorityRecoveryOutcome &&
+        if (const {
+              FirmwareHostSuite.authorityRecoveryOutcome,
+              FirmwareHostSuite.installationConfirmation,
+            }.contains(suite) &&
             report!['suite'] == suite.name &&
             const {
               'failed',

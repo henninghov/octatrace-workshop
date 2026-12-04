@@ -90,6 +90,25 @@ void main() {
     expect(find.textContaining('Reports could not be opened'), findsOneWidget);
   });
 
+  testWidgets('confirmation shows an expandable device handoff', (
+    tester,
+  ) async {
+    final fake = FakeFirmwareChecks();
+    await open(tester, fake);
+    await tester.tap(find.byKey(const ValueKey('firmware-test-suite')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -650));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Installation confirmation fixtures').last);
+    await tester.pumpAndSettle();
+    expect(find.text('1. Run the retained report fixtures.'), findsOneWidget);
+    final guide = find.text('Device handoff · revision 12');
+    await tester.ensureVisible(guide);
+    await tester.tap(guide);
+    await tester.pumpAndSettle();
+    expect(find.text('1. Verify authorized device builds.'), findsOneWidget);
+  });
+
   testWidgets('recovery fixtures show the guide and link a retry', (
     tester,
   ) async {

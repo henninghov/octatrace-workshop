@@ -90,6 +90,36 @@ class FirmwareTestAdapterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unfinished'):
             self.run_attempt('authorityRecoveryOutcome', second.name)
 
+    def test_installation_confirmation_requires_both_roles_and_host_scope(self):
+        attempt = self.base / 'confirmation'
+        output = attempt / 'qualification'
+        output.mkdir(parents=True)
+        log = attempt / 'output.log'
+        report = output / 'results.json'
+        log.write_text(json.dumps({'result': 'pass', 'report': str(report)}))
+        source = 'a' * 64
+        names = ('authority_confirmation.h', 'installation_confirmation.h', 'report_confirmation_store.h')
+        evidence = {'result': 'pass', 'source_id': source, 'checkpoint': 'C8.7.3',
+                    'scope': 'file-backed host fixture', 'physical': 'pending',
+                    'roles': ['LINK', 'CORE'], 'report_store_branch_minimum_percent': 95,
+                    'coverage': {name: {'lines': {'percent': 100}, 'branches': {'percent': 99}} for name in names}}
+        for role in evidence['roles']:
+            (output / f'authority-confirmation-{role.lower()}.log').write_text(
+                f'PASS C8.7.3 {role} replay, custody and 68 interrupted writes\n')
+        report.write_text(json.dumps(evidence))
+        self.assertEqual(adapter.check_owner_report(self.root, attempt, 'installationConfirmation', log, source, {}),
+                         report)
+        saved = json.loads((attempt / 'qualification-evidence.json').read_text())
+        self.assertEqual(set(saved), {'authority-confirmation-link.log', 'authority-confirmation-core.log'})
+        for bad in ({'physical': 'passed'}, {'roles': ['LINK']}, {'source_id': 'b' * 64}):
+            report.write_text(json.dumps({**evidence, **bad}))
+            with self.assertRaisesRegex(ValueError, 'qualification differs'):
+                adapter.check_owner_report(self.root, attempt, 'installationConfirmation', log, source, {})
+        report.write_text(json.dumps(evidence))
+        (output / 'authority-confirmation-core.log').write_text('partial run')
+        with self.assertRaisesRegex(ValueError, 'role evidence is incomplete'):
+            adapter.check_owner_report(self.root, attempt, 'installationConfirmation', log, source, {})
+
     def test_both_fixed_suites_run_and_keep_source_bound_reports(self):
         for suite in ['tooling', 'host']:
             result, attempt = self.run_attempt(suite)

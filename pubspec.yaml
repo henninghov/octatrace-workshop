@@ -33,6 +33,7 @@ flutter:
     - assets/bench/firmware-host-regression.v9.json
     - assets/bench/firmware-host-regression.v10.json
     - assets/bench/firmware-host-regression.v11.json
+    - assets/bench/firmware-host-regression.v12.json
     - assets/branding/
     - assets/bench/provisioned-identity.v1.json
     - assets/bench/provisioned-identity.v2.json

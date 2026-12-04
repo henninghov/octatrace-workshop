@@ -37,7 +37,7 @@ if suite=='authorityLayout': inputs['tests/baselines/c433-authority-layout.v1.js
 source_bytes=json.dumps(inputs,sort_keys=True).encode();source=hashlib.sha256(source_bytes).hexdigest()
 def put(name,data):
  path=os.path.join(attempt,name);open(path,'wb').write(data);return hashlib.sha256(data).hexdigest()
-definition_path=('assets/bench/firmware-host-regression.v1.json' if root=='legacy' else 'assets/bench/firmware-host-regression.v8.json' if root=='historical8' else value('--definition'))
+definition_path=('assets/bench/firmware-host-regression.v1.json' if root=='legacy' else 'assets/bench/firmware-host-regression.v8.json' if root=='historical8' else 'assets/bench/firmware-host-regression.v11.json' if root=='historical11' else value('--definition'))
 definition=open(definition_path,'rb').read(); adapter=open(args[1],'rb').read()
 definition_hash=put('definition.json',definition);adapter_hash=put('adapter.py',adapter)
 put('source-inputs.json',source_bytes)
@@ -54,6 +54,9 @@ if suite=='authorityRecoveryOutcome':
 if suite in ['authorityResources','fieldResources']:
  record.update({'negative_controls':['one','two'],'coverage':{str(i):{'lines':{'percent':100},'branches':{'percent':100}} for i in range(9)},'arm_workspace_bytes':13000 if root=='bad-resource' else 9040,'measured_header':{'lines':{'percent':100},'branches':{'percent':100}},'allocation_failure_boundaries':65,'linked':{'link':{},'core':{}}})
 extra=None;prior_log=None;prior_report=None;layout_fields={};log=b'synthetic'
+if suite=='installationConfirmation':
+ record.update({'checkpoint':'C8.7.3','scope':'file-backed host fixture','physical':'passed' if root=='bad-physical' else 'pending'})
+ extra=put('qualification-evidence.json',b'{}')
 if suite=='authorityLayout':
  names=['tools/build_firmware.py','tools/provision_platform.py','tools/provision_preparation.py','tools/control_storage_manifest.py']
  binary=b'synthetic coverage';put('layout-coverage.b64',base64.b64encode(binary));coverage_hash=hashlib.sha256(binary).hexdigest()
@@ -146,7 +149,7 @@ void main() {
     temp = await Directory('build').createTemp('firmware-checks-');
     temp = temp.absolute;
     adapter = await File('tools/firmware_test_adapter.py').readAsString();
-    definition = await File('assets/bench/firmware-host-regression.v11.json')
+    definition = await File('assets/bench/firmware-host-regression.v12.json')
         .readAsString();
     python = '${temp.path}/python';
     await File(python).writeAsString(fakePython);
@@ -248,6 +251,37 @@ void main() {
       );
     },
   );
+
+  test('confirmation fixtures keep host and device scopes distinct', () async {
+    final checks = runner();
+    expect(checks.confirmationFixtureSteps, hasLength(4));
+    expect(checks.confirmationDeviceSteps, hasLength(7));
+    const suite = FirmwareHostSuite.installationConfirmation;
+    final result = await run(checks, suite: suite);
+    expect(result['status'], 'passed');
+    expect(result['suite'], suite.name);
+    expect(
+      (await checks.history(account: account, python: python)).single['status'],
+      'passed',
+    );
+    await expectLater(
+      run(runner(root: 'bad-physical'), suite: suite),
+      throwsFormatException,
+    );
+  });
+
+  test('version 11 recovery evidence remains readable', () async {
+    final checks = runner(root: 'historical11');
+    final result = await run(
+      checks,
+      suite: FirmwareHostSuite.authorityRecoveryOutcome,
+    );
+    expect(result['status'], 'passed');
+    expect(
+      (await checks.history(account: account, python: python)).single['status'],
+      'passed',
+    );
+  });
 
   test('qualification reports must match the saved firmware inputs', () async {
     final good = await run(runner(), suite: FirmwareHostSuite.claimQr);

@@ -25,7 +25,8 @@ SEVENTH_DEFINITION_SHA256 = '1a13e143fd5639247726a4197625cc241f316e2eb4c00655b42
 EIGHTH_DEFINITION_SHA256 = 'ed0188af403b5f5232ea19b692c008b8b5c56c1d9726b599367aeb8c8126dfd5'
 NINTH_DEFINITION_SHA256 = '2d0ff32bcd7fc24bf56bd0a5a72f6ccdb7bf4b416becd10aefb7e814967246d2'
 TENTH_DEFINITION_SHA256 = '645032de0c00c5502ee404a97403d00111c1e9212fa240fc6fb6a968a555955a'
-DEFINITION_SHA256 = '74163062dc9d3849ab7553b1a53db0e89bd393a5d3ffc1984a9928c030dd085f'
+ELEVENTH_DEFINITION_SHA256 = '74163062dc9d3849ab7553b1a53db0e89bd393a5d3ffc1984a9928c030dd085f'
+DEFINITION_SHA256 = '6ef856b6169ee447682a2be7a15f1a0b88aa51e471bcd71004cc54be1298ad64'
 CHECKS = {
     'authorityStorage': ('check_authority_storage.py', 'authority-storage'),
     'claimQr': ('check_claim_qr.py', 'claim-qr'),
@@ -39,7 +40,9 @@ CHECKS = {
     'fieldResources': ('check_field_resources.py', 'field-resources'),
     'authorityLayout': ('check_authority_layout.py', None),
     'authorityRecoveryOutcome': ('check_credential_wire.py', None),
+    'installationConfirmation': ('check_credential_wire.py', None),
 }
+FIXTURE_SUITES = {'authorityRecoveryOutcome', 'installationConfirmation'}
 SESSION_CASES = ('wire', 'journal', 'participant', 'coordinator', 'attempt', 'flash',
                  'core_radio', 'link_radio', 'bluetooth', 'phone_channel', 'phone_handler')
 
@@ -169,7 +172,7 @@ def check_owner_report(root, attempt, suite, log, source, inputs):
         return report
     item = json.loads(log.read_text(errors='strict').splitlines()[-1])
     report = Path(item['report']).resolve()
-    output = (attempt / 'qualification' if suite in {'setupTransfer', 'authorityLayout', 'authorityRecoveryOutcome'}
+    output = (attempt / 'qualification' if suite in {'setupTransfer', 'authorityLayout', *FIXTURE_SUITES}
               else root / 'build' / CHECKS[suite][1])
     output = output.resolve()
     if not report.is_relative_to(output) or report.name != 'results.json':
@@ -177,6 +180,28 @@ def check_owner_report(root, attempt, suite, log, source, inputs):
     evidence = json.loads(report.read_text())
     if item.get('result') != 'pass' or evidence.get('result') != 'pass':
         raise ValueError('Firmware qualification did not pass')
+    if suite == 'installationConfirmation':
+        coverage = evidence.get('coverage', {})
+        store = coverage.get('report_confirmation_store.h', {})
+        if (evidence.get('source_id') != source or evidence.get('checkpoint') != 'C8.7.3' or
+                evidence.get('scope') != 'file-backed host fixture' or evidence.get('physical') != 'pending' or
+                evidence.get('roles') != ['LINK', 'CORE'] or evidence.get('report_store_branch_minimum_percent') != 95 or
+                set(coverage) != {'authority_confirmation.h', 'installation_confirmation.h', 'report_confirmation_store.h'} or
+                any(entry['lines']['percent'] != 100 for entry in coverage.values()) or
+                store['branches']['percent'] < 95):
+            raise ValueError('Confirmation fixture qualification differs')
+        artifacts = {}
+        for role in evidence['roles']:
+            name = f'authority-confirmation-{role.lower()}.log'
+            path = output / name
+            if path.is_symlink():
+                raise ValueError('Confirmation fixture evidence is redirected')
+            artifact = path.read_text()
+            if f'PASS C8.7.3 {role} replay, custody and 68 interrupted writes' not in artifact:
+                raise ValueError('Confirmation fixture role evidence is incomplete')
+            artifacts[name] = artifact
+        publish(attempt / 'qualification-evidence.json', artifacts)
+        return report
     files = evidence.get('source_files_sha256' if suite == 'setupTransfer' else 'source_files')
     if not isinstance(files, dict) or not files or any(inputs.get(k) != v for k, v in files.items()):
         raise ValueError('Qualification inputs differ from the firmware source')
@@ -207,12 +232,13 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
     if not re.fullmatch(r'[0-9a-f]{64}', workshop_fingerprint):
         raise ValueError('Workshop bundle fingerprint required')
     if (definition.get('key') != 'firmware-host-regression' or
-            definition.get('revision') not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11} or
+            definition.get('revision') not in range(1, 13) or
             (suite in CHECKS and definition.get('revision') < 2) or
             (suite == 'sessionControl' and definition.get('revision') < 3) or
             (suite in {'authorityResources', 'fieldResources'} and definition.get('revision') < 4) or
             (suite == 'authorityLayout' and definition.get('revision') < 6) or
-            (suite == 'authorityRecoveryOutcome' and definition.get('revision') != 11)):
+            (suite == 'authorityRecoveryOutcome' and definition.get('revision') < 11) or
+            (suite == 'installationConfirmation' and definition.get('revision') != 12)):
         raise ValueError('Unexpected firmware test definition')
     definition_bytes = json.dumps(definition, indent=2).encode() + b'\n'
     if hashlib.sha256(definition_bytes).hexdigest() != definition_hash:
@@ -221,12 +247,18 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
     if not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', attempt.name):
         raise ValueError('Attempt UUID required')
     if retry_of is not None:
-        if (suite != 'authorityRecoveryOutcome' or retry_of == attempt.name or
+        if (suite not in FIXTURE_SUITES or retry_of == attempt.name or
                 not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', retry_of)):
-            raise ValueError('Invalid recovery fixture retry link')
-        prior = inspect_attempt(attempt.parent / retry_of, definition_hash, operator)
+            raise ValueError('Invalid fixture retry link')
+        retry_definition = definition_hash
+        if suite == 'authorityRecoveryOutcome' and definition_hash == DEFINITION_SHA256:
+            retry_definition = None
+        prior = inspect_attempt(attempt.parent / retry_of, retry_definition, operator)
+        if retry_definition is None and prior['definition_sha256'] not in {
+                ELEVENTH_DEFINITION_SHA256, DEFINITION_SHA256}:
+            raise ValueError('Retry requires a reviewed recovery fixture definition')
         if prior['suite'] != suite or prior['status'] not in {'failed', 'cancelled', 'incomplete'}:
-            raise ValueError('Retry requires an unfinished recovery fixture attempt')
+            raise ValueError('Retry requires an unfinished fixture attempt')
     if attempt.exists():
         raise FileExistsError('Attempt already exists')
     attempt.mkdir(mode=0o700, parents=False)
@@ -289,6 +321,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
         pins = definition['runner_pins']
         before, inputs = load_source(root, pins)
         result['firmware_source_id'] = before
+        if suite == 'installationConfirmation' and before != definition.get('confirmation_source_id'):
+            raise ValueError('Select the source pinned for the installation confirmation fixtures')
         if definition['revision'] >= 2:
             source_bytes = json.dumps(inputs, sort_keys=True).encode()
             if hashlib.sha256(source_bytes).hexdigest() != before:
@@ -418,6 +452,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
                         '--coverage', str(attempt / 'layout-coverage.data'), '--output', str(attempt / 'qualification')]
         if suite == 'authorityRecoveryOutcome':
             command += ['--recovery-outcome-output', str(attempt / 'qualification')]
+        if suite == 'installationConfirmation':
+            command += ['--confirmation-output', str(attempt / 'qualification')]
         log = attempt / 'output.log'
         code = run_logged(command, log)
         result['log_sha256'] = file_hash(log)
@@ -441,6 +477,8 @@ def execute(root, python, fonts, suite, definition, definition_hash, attempt, op
         evidence = json.loads(report.read_text())
         if suite == 'sessionControl':
             result['qualification_evidence_sha256'] = evidence['qualification_evidence_sha256']
+        if suite == 'installationConfirmation':
+            result['qualification_evidence_sha256'] = file_hash(attempt / 'qualification-evidence.json')
         if (suite in {'tooling', 'host'} and evidence.get('source_id') != before) or evidence.get('result') != 'pass':
             raise RuntimeError('Firmware result is missing, failed or belongs to another source')
         if suite == 'tooling' and evidence.get('tests') != len(cases):
@@ -483,7 +521,7 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
     started = json.loads((attempt / 'started.json').read_text())
     if expected_definition is None:
         expected_definition = started.get('definition_sha256')
-        if expected_definition not in {LEGACY_DEFINITION_SHA256, SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, DEFINITION_SHA256}:
+        if expected_definition not in {LEGACY_DEFINITION_SHA256, SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, ELEVENTH_DEFINITION_SHA256, DEFINITION_SHA256}:
             raise ValueError('Unknown firmware test definition')
     if (started.get('definition_sha256') != expected_definition or started.get('status') != 'running' or
             started.get('id') != attempt.name or
@@ -495,9 +533,9 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
         raise ValueError('Invalid saved firmware attempt')
     completed_file = attempt / 'completed.json'
     retry_of = started.get('retry_of')
-    if retry_of is not None and (started.get('suite') != 'authorityRecoveryOutcome' or retry_of == attempt.name or
+    if retry_of is not None and (started.get('suite') not in FIXTURE_SUITES or retry_of == attempt.name or
             not isinstance(retry_of, str) or not re.fullmatch(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', retry_of)):
-        raise ValueError('Invalid saved recovery fixture retry link')
+        raise ValueError('Invalid saved fixture retry link')
     if not completed_file.is_file():
         return {**started, 'status': 'incomplete',
                 'reason': 'No final result is saved; the run may still be active or was interrupted.'}
@@ -511,6 +549,8 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
         raise ValueError('Saved firmware attempt binding differs')
     if result['status'] == 'passed':
         required = ['adapter_sha256', 'catalog_sha256', 'log_sha256', 'runner_report_sha256']
+        if result.get('suite') == 'installationConfirmation':
+            required.append('qualification_evidence_sha256')
         if (any(not isinstance(result.get(key), str) for key in required) or
                 result.get('exit_code') != 0 or
                 not re.fullmatch(r'[0-9a-f]{64}', result.get('firmware_source_id', ''))):
@@ -530,11 +570,16 @@ def inspect_attempt(attempt, expected_definition=None, operator=None):
             if result['status'] != 'passed' and not (attempt / name).exists():
                 continue
             raise ValueError('Saved firmware evidence differs: ' + name)
-    if (result['status'] == 'passed' and expected_definition in {SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, DEFINITION_SHA256} and
+    if (result['status'] == 'passed' and expected_definition in {SECOND_DEFINITION_SHA256, THIRD_DEFINITION_SHA256, FOURTH_DEFINITION_SHA256, FIFTH_DEFINITION_SHA256, SIXTH_DEFINITION_SHA256, SEVENTH_DEFINITION_SHA256, EIGHTH_DEFINITION_SHA256, NINTH_DEFINITION_SHA256, TENTH_DEFINITION_SHA256, ELEVENTH_DEFINITION_SHA256, DEFINITION_SHA256} and
             ((attempt / 'source-inputs.json').is_symlink() or
              not (attempt / 'source-inputs.json').is_file() or
              file_hash(attempt / 'source-inputs.json') != result['firmware_source_id'])):
         raise ValueError('Saved firmware source inventory differs')
+    if result['status'] == 'passed' and result.get('suite') == 'installationConfirmation':
+        definition = json.loads((attempt / 'definition.json').read_text())
+        if (expected_definition != DEFINITION_SHA256 or
+                result['firmware_source_id'] != definition.get('confirmation_source_id')):
+            raise ValueError('Saved confirmation fixture source differs')
     if result['status'] == 'passed' and result.get('suite') == 'authorityLayout':
         encoded = attempt / 'layout-coverage.b64'
         if (encoded.is_symlink() or not encoded.is_file() or
@@ -580,7 +625,8 @@ def main():
         return 0
     if not all([args.root, args.python, args.definition, args.definition_sha256, args.suite, args.workshop_fingerprint]):
         parser.error('run requires root, python, definition, definition-sha256, suite and workshop-fingerprint')
-    if args.definition_sha256 != DEFINITION_SHA256 or file_hash(args.definition) != DEFINITION_SHA256:
+    if (args.definition_sha256 not in {ELEVENTH_DEFINITION_SHA256, DEFINITION_SHA256} or
+            file_hash(args.definition) != args.definition_sha256):
         raise ValueError('Firmware test definition digest mismatch')
     definition = json.loads(args.definition.read_text())
     result = execute(args.root, args.python, args.fonts, args.suite, definition,

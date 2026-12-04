@@ -5,7 +5,7 @@ import hashlib,json,sys
 ROOT=Path(__file__).resolve().parents[1]
 # Reviewed declaration-only interfaces: the Dart VM emits no executable lines.
 DECLARATIONS={'lib/domain/ports.dart':'24fb51257ac51c1bf0f880a0c830aec522b0b1e7f0f44c647945440b8192ed0b',
-              'lib/domain/firmware_checks.dart':'049a714ef59ce62fd41991574e1eb74b27a54ffed71589724f0175f7468cb3d9'}
+              'lib/domain/firmware_checks.dart':'6a6565de9bae0dbb07830819d8c6ddefd242d4b7c7c3cad5af35429787a14061'}
 
 def check(reports):
     records={}
