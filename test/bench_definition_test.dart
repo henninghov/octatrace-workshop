@@ -24,6 +24,44 @@ void main() {
     definition = BenchDefinition.fromSnapshot(snapshot);
   });
 
+  final firmwareRoot = Platform.environment['WORKSHOP_FIRMWARE_ROOT'] ?? '';
+  test(
+    'factory inspection and installation pins match the firmware checkout',
+    () async {
+      for (final asset in [
+        BenchDefinition.factoryAuthorityAsset,
+        BenchDefinition.installationV3Asset,
+      ]) {
+        final guide = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(asset),
+        );
+        for (final pin in guide.runnerFiles.entries) {
+          final file = File('$firmwareRoot/${pin.key}');
+          expect(await file.exists(), isTrue, reason: 'Missing ${pin.key}');
+          expect(
+            sha256.convert(await file.readAsBytes()).toString(),
+            pin.value,
+            reason: '$asset: runner pin changed for ${pin.key}',
+          );
+        }
+      }
+    },
+    skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false,
+  );
+
+  test('credential installation revision 3 selects both C8.8 role images', () async {
+    final guide = BenchDefinition.fromSnapshot(
+      await rootBundle.loadString(BenchDefinition.installationV3Asset),
+    );
+    expect(guide.guide['key'], 'c823-credential-installation-device');
+    expect(guide.guide['revision'], 3);
+    expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
+    expect(guide.builds.map((build) => build.version).toSet(), {'0.4.1'});
+    expect(guide.builds.map((build) => build.source).toSet(), {
+      'd4d789d5384dcf5195ed914ff2f9fb52f704f8c1b8cbb7518a6653557e7471ad',
+    });
+  });
+
   test(
     'restart revisions preserve legacy snapshots and pin qualified builds',
     () async {
@@ -1593,8 +1631,10 @@ void main() {
       root,
       factoryInspectionGuide: factoryGuide,
       timeout: timeout,
-      fileDigest: (f) async =>
-          corruptPin ? '' : pins[f.path.substring(root.path.length + 1)]!,
+      fileDigest: (f) async {
+        final name = f.path.substring(root.path.length + 1);
+        return corruptPin ? '' : factoryGuide?.runnerFiles[name] ?? pins[name]!;
+      },
       startProcess: (python, args) {
         if (args.contains('--check-image')) {
           checks++;
@@ -1670,6 +1710,16 @@ void main() {
           parameters: read.inspectionParameters(key),
         );
     expect((await factoryRead(guide))['classification'], 'blank');
+    final c883FactoryGuide = BenchDefinition.fromSnapshot(
+      await File(BenchDefinition.factoryAuthorityAsset).readAsString(),
+    );
+    expect((await factoryRead(c883FactoryGuide))['classification'], 'blank');
+    corruptPin = true;
+    await expectLater(
+      factoryRead(c883FactoryGuide),
+      throwsA(isA<BenchBlocked>()),
+    );
+    corruptPin = false;
     await expectLater(factoryRead(null), throwsA(isA<ProvisioningFailure>()));
     await expectLater(
       factoryRead(definition),

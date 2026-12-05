@@ -45,6 +45,9 @@ Future<void> main() async {
   final authorityGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.authorityAsset),
   );
+  final factoryAuthorityGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.factoryAuthorityAsset),
+  );
   final reportGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.reportAsset),
   );
@@ -57,7 +60,7 @@ Future<void> main() async {
   final provisioner = ProcessProvisioningRunner(
     firmware,
     evidenceRoot,
-    factoryInspectionGuide: authorityGuide,
+    factoryInspectionGuide: factoryAuthorityGuide,
     updateProofProgram: await rootBundle.loadString(
       'assets/bench/claimed_update_proof.py',
     ),
@@ -115,7 +118,7 @@ Future<void> main() async {
     await rootBundle.loadString(BenchDefinition.deliveryAsset),
   );
   final installationDefinition = BenchDefinition.fromSnapshot(
-    await rootBundle.loadString(BenchDefinition.installationAsset),
+    await rootBundle.loadString(BenchDefinition.installationV3Asset),
   );
   final intentStopDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.intentStopAsset),

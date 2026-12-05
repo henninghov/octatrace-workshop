@@ -91,6 +91,36 @@ void main() {
   );
   Future<String> reveal() =>
       gateway.revealFactory(requestId: f.request, deviceId: f.unit().id);
+
+  test('first-setup release binds the signed review to the current operator session', () async {
+    final device = f.unit().id;
+    final review = '12' * 298, release = '34' * 137;
+    await expectLater(
+      gateway.releaseFirstSetup(device, review),
+      throwsA(isA<SessionExpired>()),
+    );
+    await login();
+    reply = {'v': 1, 'ok': true, 'release': release};
+    expect(await gateway.releaseFirstSetup(device, review), release);
+    expect(requests.last.url.path, '/functions/v1/workshop-factory');
+    expect(requests.last.headers['Authorization'], 'Bearer synthetic-access-1');
+    expect(jsonDecode(requests.last.body), {
+      'action': 'release_first_setup',
+      'device_id': device,
+      'review': review,
+    });
+    final count = requests.length;
+    await expectLater(
+      gateway.releaseFirstSetup(device, review + '00'),
+      throwsA(isA<FactoryFailure>()),
+    );
+    expect(requests.length, count);
+    reply = {'v': 1, 'ok': true, 'release': '00'};
+    await expectLater(
+      gateway.releaseFirstSetup(device, review),
+      throwsA(isA<FactoryFailure>()),
+    );
+  });
   Json issued() => {
     'v': 1,
     'ok': true,

@@ -14,7 +14,8 @@ import '../domain/provisioning.dart';
 import '../domain/registry.dart';
 
 /// Thin process adapter; firmware owns USB, crypto, install guards and journal.
-final class ProcessProvisioningRunner implements ProvisioningRunner {
+final class ProcessProvisioningRunner
+    implements ProvisioningRunner, FactoryStorageRunner {
   ProcessProvisioningRunner(
     this.firmwareRoot,
     this.evidenceRoot, {
@@ -101,6 +102,47 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
         );
       }
     }
+  }
+
+  @override
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm,
+  ) async {
+    const setupPins = {
+      'tools/first_setup.py':
+          '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+      'contracts/first-setup/v1.json':
+          'df23a9908d25da1c553f422cc160e1fb3d98d094138f5dfc646e6b66227fa3c7',
+    };
+    final role = selection['role'], source = selection['source'];
+    if (role is! String ||
+        !{'Link', 'Core'}.contains(role) ||
+        source is! String ||
+        !hexId(source, 64)) {
+      throw const ProvisioningFailure('Choose the matching firmware build.');
+    }
+    final manifest = File(
+      '$firmwareRoot/build/firmware/${role.toLowerCase()}/$source/manifest.json',
+    );
+    final data = jsonDecode(await manifest.readAsString());
+    final files = data is Json ? data['source_files'] : null;
+    if (files is! Json ||
+        setupPins.entries.any((entry) => files[entry.key] != entry.value)) {
+      throw const ProvisioningFailure(
+        'This firmware build does not support first-setup storage. Select a compatible qualified build.',
+      );
+    }
+    return _execute(
+      account,
+      'first-setup',
+      {'selection': selection, 'attempt_id': attemptId},
+      setupPins,
+      null,
+      confirm,
+    );
   }
 
   Future<bool> supportsAuthorityInspection(BenchDefinition guide) =>
@@ -1675,8 +1717,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
   }) async {
     if (command == 'factory-authority-inspection') {
       final guide = factoryInspectionGuide;
-      if (guide == null ||
-          guide.snapshotDigest != BenchDefinition.authorityDigest) {
+      if (guide == null || !guide.isFactoryAuthorityInspection) {
         throw const ProvisioningFailure(
           'Factory authority inspection is unavailable.',
         );
@@ -1723,6 +1764,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           'crypto-keys',
           'credential-delivery',
           'credential-installation',
+          'first-setup',
           'credential-preparation',
           'authority-preparation',
           'update-proof',
@@ -1748,10 +1790,10 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
-        : command == 'credential-installation'
+        : command == 'first-setup' || command == 'credential-installation'
         ? [
             '-B',
-            '$firmwareRoot/tools/credential_installation.py',
+            '$firmwareRoot/tools/${command == 'first-setup' ? 'first_setup' : 'credential_installation'}.py',
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
@@ -1804,6 +1846,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
         command == 'credential-readiness' ||
         command == 'credential-delivery' ||
         command == 'credential-installation' ||
+        command == 'first-setup' ||
         command == 'credential-preparation' ||
         authorityMaintenance ||
         command == 'update-proof') {

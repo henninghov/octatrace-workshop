@@ -5,18 +5,18 @@
   "path": "vendor/setup-bootstrap",
   "files": {
     "procedure.json": "3930b98e52467849f6745ffd140921a7096477afac843fcf3e18b8695adb0c17",
-    "profile.json": "231f6d84835d94450afc358d0cd2cadf439f072ab3aa918fa5dfde9639d91029",
-    "reference.py": "87c8e01080c47ee3f0f865a569694215ef5e3815cad10dcedbdede0d1efcdf78",
+    "profile.json": "fe5b1e9c69c443dd5885220114f16ed64e8a20c4ad54e0d53ceee5c6ddf6e184",
+    "reference.py": "4ed4fe35bb7ae79bce76fd0b1d14dcf72a286292aec876fd2cf7d663c7b7aadf",
     "signed-report.json": "bfd023cc7a4e1065726686949778bb478a33b0b11eb75cfe7ce2d5f9822ee587",
-    "vectors.json": "1d52912b74b4351da6608258be21d95732c0f45e09b63703f6c9a498f6fa472a",
-    "vectors.schema.json": "841c22033a86627731a8200e4526c5b6f7a42eb7b4698c9ce39d5f0c4eb883dc"
+    "vectors.json": "51489e2ca51d41ce911dbf9a70c62451f1c1957e5bc165183359b804b5fbff7e",
+    "vectors.schema.json": "408a8d70394497de3f6ac0d5c3f9b7dbe7bbac574a7dee91300a92618c3b130b"
   },
   "dependencies": {
     "setup-bluetooth": {
       "procedure.json": "d4f816991ce1310cb00ca4572a23c8d4942733f3cfbb1d181ff1a3eec8bf7e2c",
-      "profile.json": "96ab7ece823d1bdce8df73d075818c9870232c0c0621a7215e19b109a8df85fa",
-      "reference.py": "133ffecfe696ddd029900f81231c1f962c3c287245d60cd26f3866e89aa3563d",
-      "vectors.json": "e09792726db2eb8dc95d6acceb2ada754f7b1b58565c78a21e8ba58f1805ed77",
+      "profile.json": "f280d15db12a3d475f22ed4942d77a46480cf2a7c991435e4c622ae8759157d5",
+      "reference.py": "c365348933fe645036e7c75f3dd4a7b29e812df4de4ed0143f1453c1b21f7d7d",
+      "vectors.json": "18417d31151bee8704005834c45706032682d1e1b6aee4a559b740da8960c19b",
       "vectors.schema.json": "2d46f27b856ecbb880f4426dac1309279a4a7c4ccf2f0f242de97fc879650ca5"
     },
     "setup-transfer": {

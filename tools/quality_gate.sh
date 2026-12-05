@@ -36,7 +36,11 @@ for name in ['lcov.info','default.info','configured.info','result.json']:
 PY
 "$workshop_sdk/bin/dart" format --output=none --set-exit-if-changed lib test
 "$workshop_sdk/bin/flutter" analyze --no-pub --fatal-infos
-"$workshop_sdk/bin/flutter" test --no-pub --coverage --timeout=30s
+firmware_root="${WORKSHOP_FIRMWARE_ROOT:-}"
+if [[ -z "$firmware_root" && -f config/development.local.json ]]; then
+  firmware_root="$(python3 -B -c 'import json; from pathlib import Path; print(json.loads(Path("config/development.local.json").read_text()).get("WORKSHOP_FIRMWARE_ROOT", ""))')"
+fi
+WORKSHOP_FIRMWARE_ROOT="$firmware_root" "$workshop_sdk/bin/flutter" test --no-pub --coverage --timeout=30s
 cp coverage/lcov.info coverage/default.info
 # Synthetic config constructs/disposes real SDK adapters; no login/network/USB.
 "$workshop_sdk/bin/flutter" test --no-pub --coverage --timeout=30s test/bootstrap_test.dart \

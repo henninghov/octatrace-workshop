@@ -6,7 +6,7 @@ from pathlib import Path
 import runpy
 
 PROFILE = 'octatrace-setup-bluetooth'
-MANIFEST_SHA256 = 'fdb09f53317449950b36ea0dfe4aace20856332a9a1790d647aad783f6641677'
+MANIFEST_SHA256 = '250b4e3238e37ab95d9fc531456344932e5aae8bd6424f3c1691d556fa585654'
 
 
 def check(ok, detail):

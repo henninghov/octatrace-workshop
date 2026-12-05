@@ -15,10 +15,10 @@
   },
   "discovery": "Append uuid_suffix to each UUID prefix. Discover exactly one expected primary setup service and one of each listed characteristic with its specified property. Confirm both notify subscriptions on this generation before HELLO. Keep existing LINK advertisement and status service. CORE advertises its setup service without permanent identity, ownership or QR data. No phone scan for CORE.",
   "access": "Phone-LINK requires the existing authorized protected phone connection before setup negotiation. LINK-CORE permits unprivileged bootstrap negotiation during admitted discovery. No bond, advertisement, capability, subscription or SELECT proves device identity, installed permissions or possession of a private key.",
-  "features": {"setup_transfer_v1": 1, "link_setup_proof": 2, "find_selected_core": 4, "core_relay": 8, "core_setup_endpoint": 16},
+  "features": {"setup_transfer_v1": 1, "link_setup_proof": 2, "find_selected_core": 4, "core_relay": 8, "core_setup_endpoint": 16, "find_signed_context": 32},
   "operations": {
     "1": {"name": "link_claim_proof", "route": 1, "required": 3},
-    "2": {"name": "find_selected_core", "route": 1, "required": 4},
+    "2": {"name": "find_selected_core", "route": 1, "required": 4, "signed_context_offer": 32, "signed_context_required": 37},
     "3": {"name": "relay_core_records", "route": 1, "required": 9},
     "4": {"name": "core_setup_records", "route": 2, "required": 17},
     "5": {"name": "link_setup_records", "route": 1, "required": 1}
@@ -29,7 +29,7 @@
     "kind": {"hello": 1, "select": 2, "reject": 3},
     "reason": {"ok": 0, "unsupported_operation": 1, "incompatible_version": 2, "missing_features": 3},
     "hello": "Nonzero increasing request ID; nonzero ordered version range; offered feature mask; zero reason. On the expected GATT route only. Malformed/wrong-route envelope is discarded. Unknown operation on this route is a correlated REJECT.",
-    "selection": "Responder checks in order: supported operation for this route, common version, all required bits offered and locally supported. Envelope 1 selects setup version 1 when in both ranges and implemented. SELECT echoes route/operation/request, both versions equal 1, exactly the operation's required bits, zero reason. Extra offers are ignored. REJECT echoes route/operation/request with zero versions/features and one defined nonzero reason. No fallback for failed setup.",
+    "selection": "Responder checks in order: supported operation for this route, common version, all required bits offered and locally supported. Envelope 1 selects setup version 1 when in both ranges and implemented. SELECT echoes route/operation/request, both versions equal 1, exactly the required bits, zero reason. For phone operation 2 an offer of find_signed_context requires both find_signed_context and setup_transfer_v1 in addition to find_selected_core. Other extra offers are ignored. An extended caller refuses a SELECT without the exact extended mask and does not write FIND or context. REJECT echoes route/operation/request with zero versions/features and one defined nonzero reason. No fallback for failed setup.",
     "lifetime": "One pending selection per hop. Keep a strictly increasing request counter per connection, including cancelled requests. On exhaustion reconnect. Clear compatibility on cancellation, disconnect, changed GATT service/subscription/security or replaced generation. A selection is scoped to its operation, previously sent HELLO and current generation. Never reuse a live generation. Start a new selection to change operations."
   },
   "find_target": {
@@ -39,6 +39,7 @@
     "semantics": "On a protected phone-LINK connection admitted for this selected setup, FIND follows SELECT for operation 2. One immutable target per request. LINK negotiates operation 4 independently on each candidate connection and checks the original configured-factory-signed credential, CORE role and independently expected UUID/key binding. Mismatches may continue scanning within the original attempt. Reply echoes the request and intended UUID. A match means the credential matches the selection. Active peer proof and signed-only delivery admission have independent gates. Search ended means there was no accepted match before cancellation/expiry or other failure. Discard late callbacks on either hop."
   },
   "records": "Use the existing setup-transfer v1 frames, exactly 20 bytes per write-with-response or notification. Accept record traffic only for a selected record-capable operation and its separately admitted kind, target and correlation. During discovery only bounded public credential identification may be requested at the independent bootstrap gate. An ATT write or notification supplies no durable receipt.",
+  "find_signed_context": "Only operation 2 with the exact extended mask admits this context. Use setup-bootstrap v1 OPEN and setup-transfer v1 to stage the original signed CORE owner, LINK owner and CORE-link grant under their existing context selectors. Record device is the connected LINK UUID. Record and control correlation is the selected CORE UUID. Use one scope on the protected generation and current HELLO request. Before scanning LINK independently verifies all original signatures, the owner and key bindings for both roles, the approved CORE-link relationship and the current authorized LINK context. FIND retains its existing bytes and must match the staged scope. Cancellation, expiry, a changed selection or lost authorization clears that context. The operation has no installation authority.",
   "boot": {
     "window_ms": 300000,
     "clock": "Monotonic elapsed milliseconds from first successful advertising start for this boot; never renew on QR, scan, failed candidate, reconnection or advertising restart. Stop new discovery at expiry. A power cycle re-evaluates local storage.",

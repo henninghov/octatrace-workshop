@@ -3,6 +3,9 @@
   "exchanges": [
     {"case":"phone_link_proof","route":1,"hello":"01010101341201010f000000","local":3,"v1":true,"reply":"010201013412010103000000","compatible":true},
     {"case":"phone_find_with_extra_bits","route":1,"hello":"010101020200010204800000","local":15,"v1":true,"reply":"010201020200010104000000","compatible":true},
+    {"case":"phone_find_signed_context","route":1,"hello":"010101020200010125000000","local":37,"v1":true,"reply":"010201020200010125000000","compatible":true},
+    {"case":"phone_find_signed_context_unsupported","route":1,"hello":"010101020200010125000000","local":4,"v1":true,"reply":"010301020200000000000300","compatible":false},
+    {"case":"phone_find_signed_context_missing_transfer","route":1,"hello":"010101020200010124000000","local":37,"v1":true,"reply":"010301020200000000000300","compatible":false},
     {"case":"phone_relay","route":1,"hello":"010101030300010109000000","local":9,"v1":true,"reply":"010201030300010109000000","compatible":true},
     {"case":"link_local_records","route":1,"hello":"010101050400010101000000","local":1,"v1":true,"reply":"010201050400010101000000","compatible":true},
     {"case":"core_records","route":2,"hello":"010102040100010211000000","local":17,"v1":true,"reply":"010202040100010111000000","compatible":true},

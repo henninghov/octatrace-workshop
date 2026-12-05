@@ -5,9 +5,9 @@
   "path": "vendor/setup-bluetooth",
   "files": {
     "procedure.json": "d4f816991ce1310cb00ca4572a23c8d4942733f3cfbb1d181ff1a3eec8bf7e2c",
-    "profile.json": "96ab7ece823d1bdce8df73d075818c9870232c0c0621a7215e19b109a8df85fa",
-    "reference.py": "133ffecfe696ddd029900f81231c1f962c3c287245d60cd26f3866e89aa3563d",
-    "vectors.json": "e09792726db2eb8dc95d6acceb2ada754f7b1b58565c78a21e8ba58f1805ed77",
+    "profile.json": "f280d15db12a3d475f22ed4942d77a46480cf2a7c991435e4c622ae8759157d5",
+    "reference.py": "c365348933fe645036e7c75f3dd4a7b29e812df4de4ed0143f1453c1b21f7d7d",
+    "vectors.json": "18417d31151bee8704005834c45706032682d1e1b6aee4a559b740da8960c19b",
     "vectors.schema.json": "2d46f27b856ecbb880f4426dac1309279a4a7c4ccf2f0f242de97fc879650ca5"
   },
   "dependencies": {

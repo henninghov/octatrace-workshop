@@ -1,7 +1,7 @@
 name: octatrace_workshop
 description: Octatrace device preparation and diagnostics for macOS.
 publish_to: none
-version: 0.1.0+1
+version: 0.4.2+55
 environment:
   sdk: '>=3.13.5 <3.14.0'
   flutter: '>=3.47.6 <3.48.0'
@@ -47,11 +47,13 @@ flutter:
     - assets/bench/c83-rtc2-observation.v1.json
     - assets/bench/c83-rtc2-observation.v2.json
     - assets/bench/c852-authority-inspection.v1.json
+    - assets/bench/c883-factory-authority-inspection.v1.json
     - assets/bench/c862-report-inspection.v1.json
     - assets/bench/c865-peer-inspection.v1.json
     - assets/bench/c865-peer-inspection.v2.json
     - assets/bench/c853-authority-preparation.v1.json
     - assets/bench/c83-permanent-peer-handshake.v1.json
+    - assets/bench/c884-link-core-discovery.v2.txt
     - assets/bench/c841-phone-link-discovery.v1.txt
     - assets/bench/c842-phone-link-identity.v1.txt
     - assets/bench/c843-phone-link-proof.v1.txt
@@ -62,6 +64,7 @@ flutter:
     - assets/bench/credential-delivery.v1.json
     - assets/bench/credential-installation.v1.json
     - assets/bench/credential-installation.v2.json
+    - assets/bench/credential-installation.v3.json
     - assets/bench/credential-intent-stop.v1.json
     - assets/bench/credential-intent-stop.v2.json
     - assets/bench/credential-preparation.v1.json

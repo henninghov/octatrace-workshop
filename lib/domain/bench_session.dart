@@ -391,6 +391,87 @@ final class BenchSession {
     report = await store.reopenBench(account, id);
   }
 
+  bool get canResumeCredentialRestart {
+    final saved = report;
+    return !active &&
+        pending == null &&
+        saved != null &&
+        saved['outcome'] == 'Incomplete' &&
+        saved['ended_at'] == null &&
+        saved['definition_key'] == 'c823-credential-installation-device' &&
+        saved['definition_sha256'] == installationDefinition?.snapshotDigest &&
+        saved['device']['claimed'] == false &&
+        next == 5 &&
+        (saved['steps'] as List).take(4).every((s) => s['status'] == 'Passed');
+  }
+
+  Future<void> resumeCredentialRestart(
+    DeviceRecord device,
+    ArticleRevision article,
+  ) async {
+    final guide = installationDefinition;
+    final lookup = lookupPublicKey;
+    if (!canResumeCredentialRestart ||
+        guide == null ||
+        !guide.checksCredentialAfterRestart ||
+        readReadiness == null ||
+        lookup == null ||
+        device.ownerId != null) {
+      throw const BenchBlocked(
+        'The saved credential restart check is unavailable.',
+      );
+    }
+    final saved = report!;
+    final frame = saved['steps'][3]['evidence']['frame'];
+    final consent = saved['installation_consent'];
+    if (frame is! Json ||
+        frame['state'] != 'ready' ||
+        frame['passed'] != true ||
+        frame['attempt_id'] != saved['id'] ||
+        consent is! Json ||
+        consent['status'] != 'Approved' ||
+        consent['operator'] != account) {
+      throw const BenchBlocked('The saved installation result is incomplete.');
+    }
+    final identity = frame['identity_proof'];
+    final proof = frame['installation_proof'];
+    if (identity is! Json ||
+        proof is! Json ||
+        !{'installed', 'retry'}.contains(proof['result']) ||
+        proof['journal_state'] != 'ready' ||
+        proof['journal_revision'] != proof['credential_revision'] ||
+        proof['journal_content_id'] != proof['content_id'] ||
+        proof['credential_revision'] is! int ||
+        (proof['credential_revision'] as int) <= 0 ||
+        !hexId(proof['content_id'] as String? ?? '', 64) ||
+        proof['content_id'] == '0' * 64 ||
+        !hexId(proof['boot'] as String? ?? '', 32) ||
+        proof['boot'] == '0' * 32 ||
+        proof['boot'] != identity['boot'] ||
+        proof['device_id'] != device.id ||
+        proof['serial'] != device.serial ||
+        proof['hardware'] != device.hardwareUid ||
+        proof['role'] != article.role ||
+        proof['build'] != saved['firmware']['source']) {
+      throw const BenchBlocked(
+        'The saved proof differs from this device or firmware.',
+      );
+    }
+    final inventory = UsbInventory.fromJson(await discover(account, guide));
+    final read = _admitUsb(inventory, guide, device, article);
+    final key = await lookup(device, article);
+    if (_stopReason != null) throw BenchCancelled();
+    if (key != identity['public_key']) {
+      throw const BenchBlocked(
+        'The registry key differs from the saved installation proof.',
+      );
+    }
+    definition = guide;
+    _installationRead = read;
+    _installationKey = key;
+    active = true;
+  }
+
   Future<void> start(
     DeviceRecord device,
     ArticleRevision article, {
@@ -691,6 +772,40 @@ final class BenchSession {
     if (_stopReason == null) await readDevice(device, article);
   }
 
+  ProvisionedIdentityRead _admitUsb(
+    UsbInventory inventory,
+    BenchDefinition guide,
+    DeviceRecord device,
+    ArticleRevision article,
+  ) {
+    final saved = report!;
+    final target = inventory.targets
+        .where(
+          (t) => t.hardware == saved['device']['hardware'] && t.mode == 'app',
+        )
+        .singleOrNull;
+    if (target == null ||
+        device.id != saved['device']['id'] ||
+        device.hardwareUid != saved['device']['hardware'] ||
+        device.revisionId != saved['device']['revision'] ||
+        article.role != saved['device']['role'] ||
+        article.articleId != saved['device']['article_id'] ||
+        device.serial != saved['device']['serial']) {
+      throw const BenchBlocked(
+        'Selected application-mode USB target or registry binding is unavailable.',
+      );
+    }
+    final build = guide.builds.singleWhere(
+      (b) => b.role == saved['firmware']['role'],
+    );
+    return guide.admit(
+      device: device,
+      article: article,
+      target: target,
+      build: build,
+    );
+  }
+
   Future<void> readDevice(DeviceRecord device, ArticleRevision article) async {
     _require(4);
     if (isPaired) {
@@ -704,29 +819,11 @@ final class BenchSession {
       _reading = true;
       final response = await discover(account, definition);
       if (_stopReason != null) return;
-      final targets = UsbInventory.fromJson(response).targets.where(
-        (t) => t.hardware == report!['device']['hardware'] && t.mode == 'app',
-      );
-      final target = targets.singleOrNull;
-      if (target == null ||
-          device.id != report!['device']['id'] ||
-          device.hardwareUid != report!['device']['hardware'] ||
-          device.revisionId != report!['device']['revision'] ||
-          article.role != report!['device']['role'] ||
-          article.articleId != report!['device']['article_id'] ||
-          device.serial != report!['device']['serial']) {
-        throw const BenchBlocked(
-          'Selected application-mode USB target or registry binding is unavailable.',
-        );
-      }
-      final build = definition.builds.singleWhere(
-        (b) => b.role == report!['firmware']['role'],
-      );
-      final read = definition.admit(
-        device: device,
-        article: article,
-        target: target,
-        build: build,
+      final read = _admitUsb(
+        UsbInventory.fromJson(response),
+        definition,
+        device,
+        article,
       );
       late final Json frame;
       if (isMeasuredDiagnostic) {
@@ -1063,9 +1160,7 @@ final class BenchSession {
   /// Save the operator's confirmation before refreshing registry or reading USB.
   Future<void> checkAfterRestart({required bool confirmed}) async {
     _require(5);
-    if (!confirmed ||
-        !(isWrite || isReadiness) ||
-        definition.guide['revision'] != 2) {
+    if (!confirmed || !definition.checksCredentialAfterRestart) {
       throw StateError('Confirm that the selected device was restarted');
     }
     final selected = _installationRead;
@@ -1089,7 +1184,16 @@ final class BenchSession {
         'content_id': proof['content_id'],
       },
     };
-    final confirmation = {'operator': account, 'at': _time, 'confirmed': true};
+    final fingerprint = await buildFingerprint();
+    if (!hexId(fingerprint, 64)) {
+      throw const FormatException('Workshop build fingerprint unavailable');
+    }
+    final confirmation = {
+      'operator': account,
+      'at': _time,
+      'confirmed': true,
+      'workshop_sha256': fingerprint,
+    };
     final saved = jsonDecode(jsonEncode(report)) as Json;
     saved['generation']++;
     saved['steps'][4]['evidence'] = {

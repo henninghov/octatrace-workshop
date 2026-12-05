@@ -7,7 +7,11 @@ import 'memory_pkce.dart';
 
 /// The desktop has only a publishable key. Authorization stays in checked RPCs.
 final class SupabaseGateway
-    implements WorkshopGateway, ProvisioningGateway, FactoryGateway {
+    implements
+        WorkshopGateway,
+        ProvisioningGateway,
+        FactoryGateway,
+        FactoryStorageGateway {
   factory SupabaseGateway(String url, String key) {
     final pkce = MemoryPkce();
     return SupabaseGateway.withClient(
@@ -257,6 +261,23 @@ final class SupabaseGateway
       // A403 cannot be interpreted as proof that the whole operator was revoked.
       throw const FactoryFailure();
     }
+  }
+
+  @override
+  Future<String> releaseFirstSetup(String deviceId, String review) async {
+    if (!factoryUuid(deviceId) || !hexId(review, 596)) {
+      throw const FactoryFailure();
+    }
+    final response = await _factory({
+      'action': 'release_first_setup',
+      'device_id': deviceId,
+      'review': review,
+    });
+    final release = response['release'];
+    if (response.length != 3 || release is! String || !hexId(release, 274)) {
+      throw const FactoryFailure();
+    }
+    return release;
   }
 
   @override

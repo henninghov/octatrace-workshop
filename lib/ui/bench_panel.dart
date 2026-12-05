@@ -18,6 +18,8 @@ class _BenchPanelState extends State<BenchPanel> {
   final label = TextEditingController(), folder = TextEditingController();
   final historyKey = GlobalKey();
   static const phoneGuides = {
+    'Verify live LINK–CORE Bluetooth discovery · revision 2':
+        'assets/bench/c884-link-core-discovery.v2.txt',
     'Claim one physical LINK from the iPhone · revision 1':
         'assets/bench/c845-physical-link-claim.v1.txt',
     'Verify a replacement phone proof · revision 1':
@@ -81,9 +83,10 @@ class _BenchPanelState extends State<BenchPanel> {
         .firstOrNull;
     final report = s.report;
     final viewing = report != null && report['device']['id'] == selectedId;
-    final guide = viewing
-        ? BenchDefinition.fromSnapshot(report['definition_snapshot']).guide
-        : s.definition.guide;
+    final displayedDefinition = viewing
+        ? BenchDefinition.fromSnapshot(report['definition_snapshot'])
+        : s.definition;
+    final guide = displayedDefinition.guide;
     final startupDiagnostics =
         guide['key'] == 'cleanup-startup-diagnostics-device';
     final reentry = guide['key'] == 'c83-crypto-reentry-device';
@@ -131,8 +134,7 @@ class _BenchPanelState extends State<BenchPanel> {
     final preparation =
         authorityPreparation ||
         guide['key'] == 'c823-credential-preparation-device';
-    final restartFlow =
-        (installation || preparation || readiness) && guide['revision'] == 2;
+    final restartFlow = displayedDefinition.checksCredentialAfterRestart;
     if (report?['id'] != restartAttempt) {
       restartAttempt = report?['id'];
       restartConfirmed = false;
@@ -505,6 +507,18 @@ class _BenchPanelState extends State<BenchPanel> {
             Text(
               'A provisioned registry device is required.',
               style: TextStyle(color: muted),
+            ),
+          if (viewing &&
+              s.canResumeCredentialRestart &&
+              selected != null &&
+              article != null)
+            FilledButton(
+              onPressed: c.busy
+                  ? null
+                  : () => c.benchAction(
+                      (s) => s.resumeCredentialRestart(selected, article),
+                    ),
+              child: const Text('Resume restart check'),
             ),
           if (selected != null && (article == null || build == null))
             Text(

@@ -7,6 +7,7 @@ import 'ports.dart';
 import 'firmware_checks.dart';
 import 'claimed_update.dart';
 import 'bench_session.dart';
+import 'bench_identity_key.dart';
 import 'provisioning.dart';
 import 'registry.dart';
 
@@ -39,6 +40,94 @@ final class WorkshopController extends ChangeNotifier {
   }) : _idFactory = idFactory ?? newRequestId,
        _now = now ?? DateTime.now;
   final ProvisioningRunner? provisioner;
+  bool get supportsFirstSetup =>
+      provisioner is FactoryStorageRunner && gateway is FactoryStorageGateway;
+
+  Future<void> prepareFirstSetup(
+    DeviceRecord device,
+    ArticleRevision article,
+    UsbTarget target,
+    FirmwareBuild build,
+    Future<bool> Function() confirm,
+  ) => action(() async {
+    final account = gateway.accountId!;
+    final epoch = _epoch;
+    _cancelProvisioning = false;
+    final runner = provisioner;
+    final operator = gateway;
+    if (runner is! FactoryStorageRunner ||
+        operator is! FactoryStorageGateway ||
+        target.mode != 'app' ||
+        target.hardware != device.hardwareUid ||
+        device.ownerId != null ||
+        device.state != 'provisioned' ||
+        !device.serial.startsWith('D') ||
+        build.role != article.role ||
+        article.id != device.revisionId) {
+      throw const ProvisioningFailure(
+        'Choose the matching provisioned development device, USB target and firmware.',
+      );
+    }
+    _stage('Checking the device and its first-setup storage…');
+    final key = await IdentityKeyLookup(gateway).find(device, article);
+    _provisionCheckpoint(epoch);
+    final attempt = _idFactory();
+    final result = await (runner as FactoryStorageRunner).initializeFirstSetup(
+      account,
+      {
+        'serial': device.serial,
+        'device_id': device.id,
+        'article_id': article.articleId,
+        'article_revision_id': article.id,
+        'role': article.role,
+        'hardware': target.hardware,
+        'public_key': key,
+        'source': build.source,
+        'artifact': build.artifact,
+      },
+      attempt,
+      (review) async {
+        _provisionCheckpoint(epoch);
+        final token = review['review_token'], signed = review['review'];
+        if (token is! String ||
+            !hexId(token, 64) ||
+            signed is! String ||
+            !hexId(signed, 596)) {
+          throw const ProvisioningFailure(
+            'The first-setup review did not verify.',
+          );
+        }
+        if (!await confirm()) return {'confirm': false, 'review_token': token};
+        _provisionCheckpoint(epoch);
+        _stage('Authorizing empty storage and checking after restart…');
+        final release = await (operator as FactoryStorageGateway)
+            .releaseFirstSetup(device.id, signed);
+        _provisionCheckpoint(epoch);
+        return {'confirm': true, 'review_token': token, 'release': release};
+      },
+    );
+    _provisionCheckpoint(epoch);
+    if (result['attempt_id'] != attempt) {
+      throw const ProvisioningFailure(
+        'The first-setup result did not match this attempt.',
+      );
+    }
+    if (result['cancelled'] == true && result['passed'] == false) {
+      _stage('First-setup preparation cancelled.');
+      return;
+    }
+    final restart = result['restart'];
+    if (result['passed'] != true ||
+        restart is! Json ||
+        restart['startup'] is! Json ||
+        restart['startup']['peer'] != 4 ||
+        restart['startup']['journal'] != 4) {
+      throw const ProvisioningFailure(
+        'First-setup storage did not verify after restart.',
+      );
+    }
+    _stage('First-setup storage verified after restart.');
+  }, refreshRegistry: false);
   final FirmwareChecks? firmwareChecks;
   final String firmwareRoot;
   final String firmwarePython;

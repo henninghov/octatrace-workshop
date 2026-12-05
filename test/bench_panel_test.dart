@@ -23,6 +23,7 @@ import 'widget_test.dart' as fixtures;
 class BenchGuideAssets extends CachingAssetBundle {
   final Map<String, Future<String>> guides = {
     for (final file in [
+      'assets/bench/c884-link-core-discovery.v2.txt',
       'assets/bench/c841-phone-link-discovery.v1.txt',
       'assets/bench/c842-phone-link-identity.v1.txt',
       'assets/bench/c843-phone-link-proof.v1.txt',
@@ -172,6 +173,28 @@ void main() {
     expect(controller.bench!.report, isNull);
   });
 
+  testWidgets('C8.8.4 guide ties the phone action to the selected CORE', (
+    t,
+  ) async {
+    await show(t);
+    await tap(t, 'Verify live LINK–CORE Bluetooth discovery · revision 2');
+    expect(find.textContaining('Workshop 0.4.2'), findsOneWidget);
+    expect(find.textContaining('Find CORE for bench test'), findsOneWidget);
+    expect(
+      find.textContaining('LINK verified the selected CORE credential.'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('cancelled search gives no late match'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('record the attempt as blocked'),
+      findsOneWidget,
+    );
+    expect(controller.bench!.report, isNull);
+  });
+
   testWidgets(
     'local LINK identity guide includes the scan and reconnect evidence',
     (t) async {
@@ -268,7 +291,7 @@ void main() {
       '$mode shows a separate enabled confirmation during the running action',
       (t) async {
         f.installation = BenchDefinition.fromSnapshot(
-          File(BenchDefinition.installationAsset).readAsStringSync(),
+          File(BenchDefinition.installationV3Asset).readAsStringSync(),
         );
         f.intentStop = BenchDefinition.fromSnapshot(
           File(BenchDefinition.intentStopAsset).readAsStringSync(),
@@ -381,6 +404,10 @@ void main() {
         if (mode == 'authority') {
           await tap(t, 'I reviewed the results');
           expect(controller.bench!.report!['outcome'], 'Awaiting export');
+        } else if (mode == 'install') {
+          expect(find.text('I restarted the device normally'), findsOneWidget);
+          expect(find.text('Check after restart'), findsOneWidget);
+          expect(find.text('Save observation'), findsNothing);
         }
       },
     );

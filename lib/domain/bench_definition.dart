@@ -35,6 +35,10 @@ final class BenchDefinition {
       '0292bff31887e676c12bb978f404c1a41fb52fdec98d2992c07f45289b9e2459';
   static const authorityAsset =
       'assets/bench/c852-authority-inspection.v1.json';
+  static const factoryAuthorityAsset =
+      'assets/bench/c883-factory-authority-inspection.v1.json';
+  static const factoryAuthorityDigest =
+      'f4f72a0518a0fd33d94ff7c20a2c9223ec602565f337646c4be085a6f1e6bb8a';
   static const authorityPreparationAsset =
       'assets/bench/c853-authority-preparation.v1.json';
   static const authorityPreparationKey = 'c853-authority-preparation-device';
@@ -74,6 +78,8 @@ final class BenchDefinition {
   static const deliveryAsset = 'assets/bench/credential-delivery.v1.json';
   static const installationAsset =
       'assets/bench/credential-installation.v2.json';
+  static const installationV3Asset =
+      'assets/bench/credential-installation.v3.json';
   static const intentStopAsset = 'assets/bench/credential-intent-stop.v2.json';
   static const preparationAsset = 'assets/bench/credential-preparation.v2.json';
   static const legacyDigest =
@@ -98,6 +104,8 @@ final class BenchDefinition {
       'abc1bc246be4dbeb57635f804eaac876f4cc3095b917c477ec43beb47ba738ca';
   static const installationV2Digest =
       'b7ab4f4539822f7ce1a6d357730f228a9fb47754a19ec9c75c9d026db1fd6b8e';
+  static const installationV3Digest =
+      '8a4a5dff76b0cbb554a3d4f9854689fff9b243852eb6ba2f6d58e8b92b9b32fc';
   static const intentStopV2Digest =
       'af1804d8c29914dc4a2ef5d7c14eeb9348667bfecd55bda372696842f77870a9';
   static const preparationV2Digest =
@@ -111,6 +119,7 @@ final class BenchDefinition {
         snapshotDigest != pairedDigest &&
         snapshotDigest != recoveryDigest &&
         snapshotDigest != authorityDigest &&
+        snapshotDigest != factoryAuthorityDigest &&
         snapshotDigest != reportDigest &&
         snapshotDigest != peerInspectionDigest &&
         snapshotDigest != peerStartupDigest &&
@@ -128,6 +137,7 @@ final class BenchDefinition {
         snapshotDigest != preparationDigest &&
         snapshotDigest != readinessV2Digest &&
         snapshotDigest != installationV2Digest &&
+        snapshotDigest != installationV3Digest &&
         snapshotDigest != intentStopV2Digest &&
         snapshotDigest != preparationV2Digest) {
       throw const FormatException(
@@ -139,6 +149,20 @@ final class BenchDefinition {
   final String snapshot;
   final String snapshotDigest;
   bool get observesAuthorityStartup => snapshotDigest == peerStartupDigest;
+  bool get checksCredentialAfterRestart {
+    final data = guide;
+    return {
+          'c82-credential-startup-device',
+          'c823-credential-installation-device',
+          'c823-credential-intent-stop-device',
+          'c823-credential-preparation-device',
+        }.contains(data['key']) &&
+        data['steps'][4]['evaluation'] == 'automatic';
+  }
+
+  bool get isFactoryAuthorityInspection =>
+      snapshotDigest == authorityDigest ||
+      snapshotDigest == factoryAuthorityDigest;
   // Return a new view so edits by a caller cannot change the reviewed snapshot.
   Json get guide => jsonDecode(snapshot) as Json;
 

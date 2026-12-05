@@ -24,6 +24,32 @@ class ProvisioningPanel extends StatefulWidget {
 
 class _ProvisioningPanelState extends State<ProvisioningPanel> {
   String? targetKey, source;
+  Future<bool> _confirmFirstSetup() async {
+    if (!mounted) return false;
+    final value = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Initialize first-setup storage'),
+        content: Text(
+          'Device ${widget.device.serial}. Workshop will prepare and verify the empty peer registry '
+          'and authority journal, then restart the device and check both stores. '
+          'Keep the selected device connected by USB.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Prepare and verify'),
+          ),
+        ],
+      ),
+    );
+    return mounted && value == true;
+  }
+
   Future<bool> _confirmPreparation(StoragePreparation preparation) async {
     if (!mounted) return false;
     final accepted = await showDialog<bool>(
@@ -221,6 +247,26 @@ class _ProvisioningPanelState extends State<ProvisioningPanel> {
                     : 'Verify and provision',
               ),
             ),
+            if (eligible &&
+                widget.article != null &&
+                device.state == 'provisioned' &&
+                c.supportsFirstSetup)
+              OutlinedButton(
+                onPressed:
+                    c.busy ||
+                        !matches ||
+                        target?.mode != 'app' ||
+                        firmware == null
+                    ? null
+                    : () => c.prepareFirstSetup(
+                        device,
+                        widget.article!,
+                        target!,
+                        firmware,
+                        _confirmFirstSetup,
+                      ),
+                child: const Text('Prepare first-setup storage'),
+              ),
             if (c.busy)
               OutlinedButton(onPressed: c.cancel, child: const Text('Cancel')),
             if (c.pendingEvidence > 0)

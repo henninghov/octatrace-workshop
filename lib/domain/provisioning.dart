@@ -122,6 +122,19 @@ abstract interface class ProvisioningGateway {
   });
 }
 
+abstract interface class FactoryStorageGateway {
+  Future<String> releaseFirstSetup(String deviceId, String review);
+}
+
+abstract interface class FactoryStorageRunner {
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm,
+  );
+}
+
 final class ProvisioningFailure implements Exception {
   const ProvisioningFailure(this.message);
   final String message;

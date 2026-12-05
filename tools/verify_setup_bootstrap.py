@@ -3,10 +3,79 @@
 import json
 from pathlib import Path
 import runpy
+from types import SimpleNamespace
 
 import verify_setup_bluetooth as bluetooth
 
-MANIFEST_SHA256 = '68b305d5c96cf26523905d5ed20af8085990160c7f57f4dba82fa3c4d8b8debf'
+MANIFEST_SHA256 = '2560a7d1dd0767b4939906e1d0a7fa83e8c3d082a30196b3cd7dbfa3091bffcb'
+
+
+def verify_credential_discovery(ref, vectors):
+    case = vectors['credential_discovery']
+    target = vectors['target']
+    ticket = SimpleNamespace(route=2, operation=4, request=case['request'], generation=1)
+    connection = SimpleNamespace(selected=ticket)
+    request = bytes.fromhex(case['request_hex'])
+    transfer = vectors['transfer']
+    bluetooth.check(ref['credential_request'](ticket, target) == request, 'credential request')
+    for op, name in ((ref['OPEN'], 'response_open_hex'), (ref['ACCEPT'], 'response_accept_hex')):
+        out = ref['control'](op, 'core_credential', transfer, target)
+        bluetooth.check(out.hex() == case[name] and ref['parse'](out) ==
+                        (op, 'core_credential', transfer, target), 'credential response')
+
+    def denied(action):
+        try:
+            action()
+        except ValueError:
+            return
+        raise ValueError('Invalid credential request accepted')
+
+    now = 0
+    budget = ref['Budget'](lambda: now, 10)
+    gate = ref['CoreCredentialRequest'](connection, target)
+    stale = SimpleNamespace(route=2, operation=4, request=ticket.request, generation=2)
+    wrong_route = SimpleNamespace(route=1, operation=4, request=ticket.request, generation=1)
+    wrong_operation = SimpleNamespace(route=2, operation=3, request=ticket.request, generation=1)
+    denied(lambda: ref['parse'](request))
+    denied(lambda: gate.accept(stale, request, budget))
+    denied(lambda: gate.accept(None, request, budget))
+    for invalid in (request[:-1], *(request[:i] + bytes([request[i] ^ 1]) + request[i+1:]
+                                    for i in (0, 1, 2, 4, 19))):
+        denied(lambda: gate.accept(ticket, invalid, budget))
+    for selection in (wrong_route, wrong_operation):
+        connection.selected = selection
+        denied(lambda: gate.accept(selection, request, budget))
+    connection.selected = ticket
+    gate.accept(ticket, request, budget)
+    denied(lambda: gate.accept(ticket, request, budget))
+    fresh_gate = ref['CoreCredentialRequest'](connection, target)
+    now = 10
+    denied(lambda: fresh_gate.accept(ticket, request, budget))
+
+
+def verify_find_context(ref, bluetooth_ref, vectors):
+    target, correlation = vectors['target'], vectors['delivery']
+    selection = bluetooth_ref['Selection']
+    extended = selection(1, 1, 2, 1, True)
+    legacy = selection(1, 1, 2, 2)
+    connection = SimpleNamespace(selected=extended)
+    receiver = ref['ReceiveLane'](connection, False)
+    budget = ref['Budget'](lambda: 0, 10)
+    for transfer, kind in enumerate(('core_owner', 'link_owner', 'pair_grant'), 1):
+        offer = ref['control'](ref['OPEN'], kind, transfer, correlation)
+        bluetooth.check(receiver.offer(extended, offer, target, budget) ==
+                        ref['control'](ref['ACCEPT'], kind, transfer, correlation), kind)
+        receiver.close()
+    for kind in ('core_credential', 'ownership_receipt', 'phone_custody', 'installation_report'):
+        offer = ref['control'](ref['OPEN'], kind, 4, correlation)
+        bluetooth.check(receiver.offer(extended, offer, target, budget) ==
+                        ref['control'](ref['REFUSE'], kind, 4, correlation), kind)
+    connection.selected = legacy
+    try:
+        receiver.offer(legacy, ref['control'](ref['OPEN'], 'core_owner', 4, correlation), target, budget)
+    except ValueError:
+        return
+    raise ValueError('Legacy FIND accepted signed context')
 
 
 def verify(root):
@@ -33,6 +102,8 @@ def verify(root):
             bluetooth.check(not item.is_symlink() and bluetooth.sha(item.read_bytes()) == digest, name)
     ref = runpy.run_path(str(folder/'reference.py'))
     vectors = json.loads((folder/'vectors.json').read_text())
+    verify_credential_discovery(ref, vectors)
+    verify_find_context(ref, runpy.run_path(str(root / prefix / 'setup-bluetooth' / 'reference.py')), vectors)
     for name, code, kind, hex_bytes in vectors['control']:
         fields = (code, kind, vectors['transfer'], vectors['delivery'])
         bluetooth.check(ref['control'](*fields).hex() == hex_bytes and ref['parse'](bytes.fromhex(hex_bytes)) == fields, name)
@@ -54,7 +125,8 @@ def verify(root):
                              bytes.fromhex(signed['signed_content_sha256']))
     bluetooth.check(signed['synthetic'] is True and receipt.hex() == signed['custody_record_hex'], 'C6 custody fixture')
     return {'profile':pin['profile'], 'version':1, 'manifest_sha256':MANIFEST_SHA256, 'control':len(vectors['control']),
-            'invalid':len(vectors['invalid']), 'custody_frames':9, 'result':'pass', 'level':'host contract'}
+            'invalid':len(vectors['invalid']), 'credential_discovery':1, 'custody_frames':9,
+            'result':'pass', 'level':'host contract'}
 
 
 if __name__ == '__main__':

@@ -4,8 +4,8 @@
   "owner": "octatrace-firmware",
   "scope": "Host contract. The only pre-grant ingress is public factory credentials and independently verified signed setup records for the selected delivery.",
   "wire": {
-    "service": "Use setup-bluetooth v1 selected operation 5 on phone-LINK for LINK records, operation 3 for CORE relay, and operation 4 on LINK-CORE. Keep existing HELLO, FIND, setup-transfer frames and installation report bytes.",
-    "control": "Exactly 20 bytes on the selected control characteristic. Byte 0 selects the v1 opcode, byte 1 is the record selector (low nibble is the setup-transfer v1 kind; high nibble zero denotes ordinary delivery), bytes 2..3 are the nonzero little-endian transfer ID, bytes 4..19 are the delivery/correlation UUIDv4 in network order. ACCEPT, BUSY, REFUSE and CANCEL echo the other 19 bytes.",
+    "service": "Use setup-bluetooth v1 selected operation 5 on phone-LINK for LINK records, operation 3 for CORE relay, and operation 4 on LINK-CORE. Extended operation 2 accepts only the signed discovery context defined by setup-bluetooth. Keep existing HELLO, FIND, setup-transfer frames and installation report bytes.",
+    "control": "For record transfer, exactly 20 bytes on the selected control characteristic. Byte 0 selects the v1 opcode, byte 1 is the record selector (low nibble is the setup-transfer v1 kind; high nibble zero denotes ordinary delivery), bytes 2..3 are the nonzero little-endian transfer ID, bytes 4..19 are the delivery/correlation UUIDv4 in network order. ACCEPT, BUSY, REFUSE and CANCEL echo the other 19 bytes. Discovery request 181 has the separate layout below.",
     "opcodes": {
       "open": 176,
       "accept": 177,
@@ -23,6 +23,11 @@
       "link_owner": 34,
       "pair_grant": 52
     }
+  },
+  "credential_discovery": {
+    "request": "LINK writes exactly 20 bytes on CORE's operation 4 control characteristic. Byte 0 is 181 (0xb5), byte 1 is 17 (0x11), bytes 2..3 echo the nonzero little-endian accepted operation 4 HELLO request ID, and bytes 4..19 are the selected CORE UUIDv4 in network order. This control has no transfer ID.",
+    "admission": "LINK issues one request per fresh candidate connection after confirming both notification subscriptions and the current operation 4 SELECT. LINK already holds the independently verified expectation for the selected CORE. CORE admits only during the active first-setup discovery lease, with a live operation 4 selection and both subscriptions, when the UUID is its own verified local UUID. Retire the opportunity when a request is admitted. Ignore malformed, wrong-target, unsolicited, stale and repeated requests. Changed selection, lost subscription, cancellation, expiry and disconnection invalidate the live exchange.",
+    "response": "CORE sends one ordinary OPEN notification with selector 17, its own next outbound record transfer ID and the requested CORE UUID as correlation on this connection. LINK accepts only as a response to its outstanding request, with the same UUID. After the exact ACCEPT write CORE sends setup-transfer v1 factory_credential frames. The record repeats that UUID as device and correlation and carries the original factory-signed credential bytes. Discovery uses the UUID only for connection-scoped routing and correlation. This exchange never stages a delivery or confers authority. Keep the same absolute deadline and ownership limits. An absent response ends this candidate within the original attempt budget."
   },
   "authority": {
     "first_grant": "Resolve CORE and LINK public audiences from original factory credentials, separately signed ownership receipts, selected role/UUID and configured purpose/realm trust. Provisioned local identity anchors its own target. The approved signed relationship can be staged as a dependency before it is installed. For each device install CORE owner, LINK owner and CORE-link grant in independent released deliveries. Two currently eligible owner receipts must precede the grant. The first grant needs no prior grant.",
