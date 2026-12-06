@@ -23,7 +23,7 @@ import 'widget_test.dart' as fixtures;
 class BenchGuideAssets extends CachingAssetBundle {
   final Map<String, Future<String>> guides = {
     for (final file in [
-      'assets/bench/c884-link-core-discovery.v2.txt',
+      'assets/bench/c884-link-core-discovery.v3.txt',
       'assets/bench/c841-phone-link-discovery.v1.txt',
       'assets/bench/c842-phone-link-identity.v1.txt',
       'assets/bench/c843-phone-link-proof.v1.txt',
@@ -177,8 +177,8 @@ void main() {
     t,
   ) async {
     await show(t);
-    await tap(t, 'Verify live LINK–CORE Bluetooth discovery · revision 2');
-    expect(find.textContaining('Workshop 0.4.2'), findsOneWidget);
+    await tap(t, 'Verify live LINK–CORE Bluetooth discovery · revision 3');
+    expect(find.textContaining('Workshop 0.4.2 build 56'), findsOneWidget);
     expect(find.textContaining('Find CORE for bench test'), findsOneWidget);
     expect(
       find.textContaining('LINK verified the selected CORE credential.'),
@@ -193,6 +193,19 @@ void main() {
       findsOneWidget,
     );
     expect(controller.bench!.report, isNull);
+  });
+
+  testWidgets('an empty registry leaves device selection unavailable', (
+    t,
+  ) async {
+    f.gateway.loadOverride = () =>
+        Registry.fromJson({'articles': [], 'devices': [], 'runs': []});
+    await show(t);
+    expect(find.text('No device available'), findsOneWidget);
+    expect(
+      find.text('A provisioned registry device is required.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

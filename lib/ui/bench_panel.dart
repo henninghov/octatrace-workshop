@@ -18,8 +18,8 @@ class _BenchPanelState extends State<BenchPanel> {
   final label = TextEditingController(), folder = TextEditingController();
   final historyKey = GlobalKey();
   static const phoneGuides = {
-    'Verify live LINK–CORE Bluetooth discovery · revision 2':
-        'assets/bench/c884-link-core-discovery.v2.txt',
+    'Verify live LINK–CORE Bluetooth discovery · revision 3':
+        'assets/bench/c884-link-core-discovery.v3.txt',
     'Claim one physical LINK from the iPhone · revision 1':
         'assets/bench/c845-physical-link-claim.v1.txt',
     'Verify a replacement phone proof · revision 1':

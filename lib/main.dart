@@ -57,6 +57,9 @@ Future<void> main() async {
   final peerStartupGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.peerStartupAsset),
   );
+  final c884LinkUpdateDependency = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.c884LinkUpdateAsset),
+  );
   final provisioner = ProcessProvisioningRunner(
     firmware,
     evidenceRoot,
@@ -108,6 +111,10 @@ Future<void> main() async {
       : null;
   final startupAvailable = peerGuide?.observesAuthorityStartup == true;
   final peerAvailable = peerGuide != null;
+  final c884LinkUpdateAvailable =
+      configured &&
+      firmware.isNotEmpty &&
+      await provisioner.supportsPeerInspection(c884LinkUpdateDependency);
   final rtc2Definition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.rtc2Asset),
   );
@@ -138,7 +145,9 @@ Future<void> main() async {
         : 'assets/bench/claimed-firmware-update.v11.json',
   );
   final linkUpdateGuide = await rootBundle.loadString(
-    startupAvailable
+    c884LinkUpdateAvailable
+        ? 'assets/bench/claimed-link-firmware-update.v4.json'
+        : startupAvailable
         ? 'assets/bench/claimed-link-firmware-update.v3.json'
         : peerAvailable
         ? 'assets/bench/claimed-link-firmware-update.v2.json'
@@ -175,7 +184,8 @@ Future<void> main() async {
                   ? ''
                   : '$firmware/build/test-venv/bin/python',
               firmwareFonts: firmwareFonts,
-              supportsClaimedLinkUpdate: peerAvailable || reportAvailable,
+              supportsClaimedLinkUpdate:
+                  c884LinkUpdateAvailable || peerAvailable || reportAvailable,
               claimedUpdateFactory: (account, device, article, current) =>
                   ClaimedUpdateSession(
                     account: account,
@@ -186,12 +196,14 @@ Future<void> main() async {
                     prove: provisioner.proveUpdateIdentity,
                     store: journal,
                     definition:
-                        peerGuide ??
-                        (reportAvailable
-                            ? reportGuide
-                            : authorityAvailable
-                            ? authorityGuide
-                            : inspectionDefinition),
+                        article.role == 'Link' && c884LinkUpdateAvailable
+                        ? c884LinkUpdateDependency
+                        : peerGuide ??
+                              (reportAvailable
+                                  ? reportGuide
+                                  : authorityAvailable
+                                  ? authorityGuide
+                                  : inspectionDefinition),
                     guideSnapshot: article.role == 'Link'
                         ? linkUpdateGuide
                         : updateGuide,

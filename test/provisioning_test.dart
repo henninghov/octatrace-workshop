@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octatrace_workshop/domain/provisioning.dart';
 import 'package:octatrace_workshop/domain/registry.dart';
@@ -205,6 +206,108 @@ class SetupGateway extends f.Gateway implements ProvisioningGateway {
   }
 }
 
+final class FirstSetupGateway extends SetupGateway
+    implements FactoryStorageGateway {
+  FirstSetupGateway() {
+    state = 'provisioned';
+    hw = hardware;
+  }
+  static final key = '04${'aa' * 64}';
+  int releases = 0;
+
+  @override
+  Future<Registry> load() async {
+    final registry = await super.load();
+    final device = registry.devices.single;
+    final article = registry.articles.single;
+    Json verified(String boot) => {
+      'state': 'ready',
+      'device_id': device.id,
+      'serial': device.serial,
+      'article_id': article.articleId,
+      'article_revision_id': article.id,
+      'hardware': device.hardwareUid,
+      'role': article.role,
+      'boot': boot,
+      'public_key': key,
+    };
+    registry.runs.add({
+      'event_type': 'provisioned',
+      'device_id': device.id,
+      'report': {
+        'algorithm': 'P256-SHA256',
+        'public_key_sha256': sha256.convert([
+          4,
+          ...List.filled(64, 0xaa),
+        ]).toString(),
+        'verification': {
+          'before': verified('aa' * 16),
+          'after': verified('bb' * 16),
+        },
+      },
+    });
+    return registry;
+  }
+
+  @override
+  Future<String> releaseFirstSetup(String deviceId, String review) async {
+    expect(deviceId, f.device);
+    expect(review, 'd' * 596);
+    releases++;
+    return 'ac' * 160;
+  }
+}
+
+final class FirstSetupRunner extends SetupRunner
+    implements FactoryStorageRunner {
+  String scenario = 'verified';
+
+  @override
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm,
+  ) async {
+    expect(account, f.actor);
+    expect(attemptId, requestId);
+    expect(selection, {
+      'serial': 'D000000000001',
+      'device_id': f.device,
+      'article_id': 'article',
+      'article_revision_id': f.revision,
+      'role': 'Link',
+      'hardware': hardware,
+      'public_key': FirstSetupGateway.key,
+      'source': build.source,
+      'artifact': build.artifact,
+    });
+    final reply = await confirm({
+      'review_token': scenario == 'bad review' ? 'invalid' : 'a' * 64,
+      'review': 'd' * 596,
+    });
+    if (reply['confirm'] == false) {
+      expect(reply, {'confirm': false, 'review_token': 'a' * 64});
+      return {'attempt_id': attemptId, 'cancelled': true, 'passed': false};
+    }
+    expect(reply, {
+      'confirm': true,
+      'review_token': 'a' * 64,
+      'release': 'ac' * 160,
+    });
+    return {
+      'attempt_id': scenario == 'wrong attempt' ? 'wrong' : attemptId,
+      'passed': true,
+      'restart': {
+        'startup': {
+          'peer': 4,
+          'journal': scenario == 'unverified restart' ? 1 : 4,
+        },
+      },
+    };
+  }
+}
+
 void main() {
   late Directory tmp;
   late EvidenceJournal journal;
@@ -239,6 +342,62 @@ void main() {
     c.dispose();
     await c.closed;
     await tmp.delete(recursive: true);
+  });
+
+  test('first-setup preparation verifies the release, attempt and restarted stores', () async {
+    final operator = FirstSetupGateway();
+    final storage = FirstSetupRunner();
+    final controller = WorkshopController(
+      operator,
+      f.Runner(),
+      journal,
+      provisioner: storage,
+      idFactory: () => requestId,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await controller.closed;
+    });
+    await f.signIn(controller);
+    final device = controller.registry!.devices.single;
+    final article = controller.registry!.articles.single;
+    final stages = <String>[];
+    controller.addListener(() {
+      final stage = controller.provisioningStage;
+      if (stage != null) stages.add(stage);
+    });
+    for (final (scenario, expected, releases) in [
+      ('wrong USB mode', 'matching provisioned development device', 0),
+      ('bad review', 'review did not verify', 0),
+      ('cancel', null, 0),
+      ('wrong attempt', 'did not match this attempt', 1),
+      ('unverified restart', 'did not verify after restart', 2),
+      ('verified', null, 3),
+    ]) {
+      storage.scenario = scenario;
+      await controller.prepareFirstSetup(
+        device,
+        article,
+        scenario == 'wrong USB mode'
+            ? UsbTarget.fromJson(targetJson('bootloader'))
+            : target,
+        build,
+        () async => scenario != 'cancel',
+      );
+      if (expected == null) {
+        expect(controller.message, isNull);
+      } else {
+        expect(controller.message, contains(expected));
+      }
+      expect(operator.releases, releases);
+    }
+    expect(
+      stages,
+      containsAllInOrder([
+        'First-setup preparation cancelled.',
+        'First-setup storage verified after restart.',
+      ]),
+    );
   });
 
   test(

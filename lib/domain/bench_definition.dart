@@ -56,6 +56,10 @@ final class BenchDefinition {
   static const peerStartupAsset = 'assets/bench/c865-peer-inspection.v2.json';
   static const peerStartupDigest =
       'edbce8eb731fe8930e9825e73275570a0a157d064403daf4d10e7f50f8a8caba';
+  static const c884LinkUpdateAsset =
+      'assets/bench/c865-peer-inspection.v3.json';
+  static const c884LinkUpdateDigest =
+      '692f33762b165a49fc8d28b6b65247e31120c96a90559ed74ad4f7d2133788aa';
   static const authorityKey = 'c852-authority-inspection-device';
   static const authorityDigest =
       'dbf267bcc97f61a4bbf6734fc9dd1c888162fbdd5c304d7d44f468e7678074fa';
@@ -123,6 +127,7 @@ final class BenchDefinition {
         snapshotDigest != reportDigest &&
         snapshotDigest != peerInspectionDigest &&
         snapshotDigest != peerStartupDigest &&
+        snapshotDigest != c884LinkUpdateDigest &&
         snapshotDigest != authorityPreparationDigest &&
         snapshotDigest != rtc2Digest &&
         snapshotDigest != legacyRtc2Digest &&
@@ -148,7 +153,9 @@ final class BenchDefinition {
 
   final String snapshot;
   final String snapshotDigest;
-  bool get observesAuthorityStartup => snapshotDigest == peerStartupDigest;
+  bool get observesAuthorityStartup =>
+      snapshotDigest == peerStartupDigest ||
+      snapshotDigest == c884LinkUpdateDigest;
   bool get checksCredentialAfterRestart {
     final data = guide;
     return {

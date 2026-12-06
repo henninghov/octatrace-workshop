@@ -1,7 +1,7 @@
 name: octatrace_workshop
 description: Octatrace device preparation and diagnostics for macOS.
 publish_to: none
-version: 0.4.2+55
+version: 0.4.2+56
 environment:
   sdk: '>=3.13.5 <3.14.0'
   flutter: '>=3.47.6 <3.48.0'
@@ -51,9 +51,10 @@ flutter:
     - assets/bench/c862-report-inspection.v1.json
     - assets/bench/c865-peer-inspection.v1.json
     - assets/bench/c865-peer-inspection.v2.json
+    - assets/bench/c865-peer-inspection.v3.json
     - assets/bench/c853-authority-preparation.v1.json
     - assets/bench/c83-permanent-peer-handshake.v1.json
-    - assets/bench/c884-link-core-discovery.v2.txt
+    - assets/bench/c884-link-core-discovery.v3.txt
     - assets/bench/c841-phone-link-discovery.v1.txt
     - assets/bench/c842-phone-link-identity.v1.txt
     - assets/bench/c843-phone-link-proof.v1.txt
@@ -88,6 +89,7 @@ flutter:
     - assets/bench/claimed-link-firmware-update.v1.json
     - assets/bench/claimed-link-firmware-update.v2.json
     - assets/bench/claimed-link-firmware-update.v3.json
+    - assets/bench/claimed-link-firmware-update.v4.json
   fonts:
     - family: Excon
       fonts:

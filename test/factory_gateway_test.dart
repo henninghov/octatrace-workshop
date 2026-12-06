@@ -111,7 +111,7 @@ void main() {
     });
     final count = requests.length;
     await expectLater(
-      gateway.releaseFirstSetup(device, review + '00'),
+      gateway.releaseFirstSetup(device, '${review}00'),
       throwsA(isA<FactoryFailure>()),
     );
     expect(requests.length, count);

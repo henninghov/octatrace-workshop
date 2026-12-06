@@ -26,6 +26,113 @@ void main() {
 
   final firmwareRoot = Platform.environment['WORKSHOP_FIRMWARE_ROOT'] ?? '';
   test(
+    'first-setup adapter requires the pinned image and forwards the one review',
+    () async {
+      final root = await Directory.systemTemp.createTemp('first-setup-runner-');
+      addTearDown(() => root.delete(recursive: true));
+      for (final lock in [
+        'usb-provisioning.lock.json',
+        'control-storage.lock.json',
+      ]) {
+        await File('vendor/$lock').copy('${root.path}/$lock');
+      }
+      const pins = {
+        ...ProcessProvisioningRunner.pins,
+        ...ProcessProvisioningRunner.controlPins,
+        'tools/first_setup.py':
+            '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+        'contracts/first-setup/v1.json':
+            'df23a9908d25da1c553f422cc160e1fb3d98d094138f5dfc646e6b66227fa3c7',
+      };
+      final manifest = File(
+        '${root.path}/build/firmware/link/${'a' * 64}/manifest.json',
+      );
+      await manifest.parent.create(recursive: true);
+      final selection = {'role': 'Link', 'source': 'a' * 64};
+      final review = {'review_token': 'b' * 64, 'review': 'c' * 596};
+      final result = {
+        'attempt_id': usb.requestId,
+        'cancelled': true,
+        'passed': false,
+      };
+      var launches = 0;
+      final runner = ProcessProvisioningRunner(
+        root.path,
+        root,
+        fileDigest: (file) async =>
+            pins[file.path.substring(root.path.length + 1)]!,
+        startProcess: (_, args) {
+          launches++;
+          expect(args, [
+            '-B',
+            '${root.path}/tools/first_setup.py',
+            '--evidence-root',
+            '${root.path}/${fixtures.actor}/usb',
+          ]);
+          return Process.start('/usr/bin/python3', [
+            '-c',
+            'import json, sys\n'
+                'assert json.loads(sys.stdin.readline()) == json.loads(sys.argv[1])\n'
+                'print(sys.argv[2], flush=True)\n'
+                'assert json.loads(sys.stdin.readline()) == json.loads(sys.argv[3])\n'
+                'print(sys.argv[4], flush=True)\n',
+            jsonEncode({'selection': selection, 'attempt_id': usb.requestId}),
+            jsonEncode({'event': 'review', 'data': review}),
+            jsonEncode({
+              'confirm': false,
+              'review_token': review['review_token'],
+            }),
+            jsonEncode({'event': 'result', 'data': result}),
+          ]);
+        },
+      );
+      Future<Json> confirm(Json value) async {
+        expect(value, review);
+        return {'confirm': false, 'review_token': value['review_token']};
+      }
+
+      await expectLater(
+        runner.initializeFirstSetup(
+          fixtures.actor,
+          {...selection, 'role': 'unknown'},
+          usb.requestId,
+          confirm,
+        ),
+        throwsA(isA<ProvisioningFailure>()),
+      );
+      for (final data in [
+        <String, Object>{},
+        {
+          'source_files': {'tools/first_setup.py': 'changed'},
+        },
+      ]) {
+        await manifest.writeAsString(jsonEncode(data));
+        await expectLater(
+          runner.initializeFirstSetup(
+            fixtures.actor,
+            selection,
+            usb.requestId,
+            confirm,
+          ),
+          throwsA(isA<ProvisioningFailure>()),
+        );
+      }
+      expect(launches, 0);
+      await manifest.writeAsString(jsonEncode({'source_files': pins}));
+      expect(
+        await runner.initializeFirstSetup(
+          fixtures.actor,
+          selection,
+          usb.requestId,
+          confirm,
+        ),
+        result,
+      );
+      expect(launches, 1);
+    },
+  );
+
+  test(
     'factory inspection and installation pins match the firmware checkout',
     () async {
       for (final asset in [
@@ -49,18 +156,21 @@ void main() {
     skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false,
   );
 
-  test('credential installation revision 3 selects both C8.8 role images', () async {
-    final guide = BenchDefinition.fromSnapshot(
-      await rootBundle.loadString(BenchDefinition.installationV3Asset),
-    );
-    expect(guide.guide['key'], 'c823-credential-installation-device');
-    expect(guide.guide['revision'], 3);
-    expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
-    expect(guide.builds.map((build) => build.version).toSet(), {'0.4.1'});
-    expect(guide.builds.map((build) => build.source).toSet(), {
-      'd4d789d5384dcf5195ed914ff2f9fb52f704f8c1b8cbb7518a6653557e7471ad',
-    });
-  });
+  test(
+    'credential installation revision 3 selects both C8.8 role images',
+    () async {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.installationV3Asset),
+      );
+      expect(guide.guide['key'], 'c823-credential-installation-device');
+      expect(guide.guide['revision'], 3);
+      expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
+      expect(guide.builds.map((build) => build.version).toSet(), {'0.4.1'});
+      expect(guide.builds.map((build) => build.source).toSet(), {
+        'd4d789d5384dcf5195ed914ff2f9fb52f704f8c1b8cbb7518a6653557e7471ad',
+      });
+    },
+  );
 
   test(
     'restart revisions preserve legacy snapshots and pin qualified builds',
