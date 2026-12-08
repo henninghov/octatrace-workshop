@@ -52,8 +52,8 @@
     },
     "setup-bootstrap": {
       "procedure.json": "3930b98e52467849f6745ffd140921a7096477afac843fcf3e18b8695adb0c17",
-      "profile.json": "fe5b1e9c69c443dd5885220114f16ed64e8a20c4ad54e0d53ceee5c6ddf6e184",
-      "reference.py": "4ed4fe35bb7ae79bce76fd0b1d14dcf72a286292aec876fd2cf7d663c7b7aadf",
+      "profile.json": "aee0ac79dd10baad11a73b34dafab8fa9c0a0edbf3e1710053ede100a702aa7f",
+      "reference.py": "ba43a89758123c839789181578afc9f47dc60e2805d6aa06257a711086667495",
       "signed-report.json": "bfd023cc7a4e1065726686949778bb478a33b0b11eb75cfe7ce2d5f9822ee587",
       "vectors.json": "51489e2ca51d41ce911dbf9a70c62451f1c1957e5bc165183359b804b5fbff7e",
       "vectors.schema.json": "408a8d70394497de3f6ac0d5c3f9b7dbe7bbac574a7dee91300a92618c3b130b"

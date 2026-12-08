@@ -43,15 +43,15 @@
     },
     "setup-bluetooth": {
       "procedure.json": "d4f816991ce1310cb00ca4572a23c8d4942733f3cfbb1d181ff1a3eec8bf7e2c",
-      "profile.json": "f280d15db12a3d475f22ed4942d77a46480cf2a7c991435e4c622ae8759157d5",
-      "reference.py": "c365348933fe645036e7c75f3dd4a7b29e812df4de4ed0143f1453c1b21f7d7d",
-      "vectors.json": "18417d31151bee8704005834c45706032682d1e1b6aee4a559b740da8960c19b",
-      "vectors.schema.json": "2d46f27b856ecbb880f4426dac1309279a4a7c4ccf2f0f242de97fc879650ca5"
+      "profile.json": "a61612648e048937f8b979acae90c57e1c8102e8fdbe4d13cb8d2e1bf91e6ea5",
+      "reference.py": "312e5f1afbddfc1fdf8607932b7dfb497971d7348037f44ed35f5377f5245c08",
+      "vectors.json": "c7b95f3af2140e9b3aef5071c3a300e4d3db7a8efa755a425b34ada4abec7055",
+      "vectors.schema.json": "ffea15e87b2ce063f11893878009ffd7fe3151d459f3077085258ed25f989ffe"
     },
     "setup-bootstrap": {
       "procedure.json": "3930b98e52467849f6745ffd140921a7096477afac843fcf3e18b8695adb0c17",
-      "profile.json": "fe5b1e9c69c443dd5885220114f16ed64e8a20c4ad54e0d53ceee5c6ddf6e184",
-      "reference.py": "4ed4fe35bb7ae79bce76fd0b1d14dcf72a286292aec876fd2cf7d663c7b7aadf",
+      "profile.json": "aee0ac79dd10baad11a73b34dafab8fa9c0a0edbf3e1710053ede100a702aa7f",
+      "reference.py": "ba43a89758123c839789181578afc9f47dc60e2805d6aa06257a711086667495",
       "signed-report.json": "bfd023cc7a4e1065726686949778bb478a33b0b11eb75cfe7ce2d5f9822ee587",
       "vectors.json": "51489e2ca51d41ce911dbf9a70c62451f1c1957e5bc165183359b804b5fbff7e",
       "vectors.schema.json": "408a8d70394497de3f6ac0d5c3f9b7dbe7bbac574a7dee91300a92618c3b130b"

@@ -977,4 +977,39 @@ void main() {
     await tap(t, 'I reviewed the results');
     expect(controller.bench!.report!['steps'][5]['status'], 'Passed');
   });
+
+  testWidgets('CORE setup readback shows the committed assignment for review', (
+    t,
+  ) async {
+    f.gateway.product = 'Core';
+    f.coreSetupReadback = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.coreSetupReadbackAsset).readAsStringSync(),
+    );
+    final link = 'ab' * 16, grant = 'cd' * 32;
+    f.authorityReader = (account, read, key, {onDiagnostic}) async {
+      expect(read.build, f.coreSetupReadback!.builds.single);
+      return {
+        'outcome': 'passed',
+        'setup': {
+          'core': read.device.id.replaceAll('-', ''),
+          'link': link,
+          'grant_revision': 1,
+          'core_ownership_sha256': '12' * 32,
+          'link_ownership_sha256': '34' * 32,
+          'grant_sha256': grant,
+        },
+      };
+    };
+    await show(t);
+    await t.tap(find.byType(DropdownButton<BenchDefinition>).first);
+    await t.pumpAndSettle();
+    await tap(t, 'Verify installed CORE setup');
+    await tap(t, 'Start guided test');
+    await tap(t, 'USB connected · run diagnostics');
+    expect(find.text('CORE setup · Ready'), findsOneWidget);
+    expect(find.textContaining('LINK UUID · $link'), findsOneWidget);
+    expect(find.textContaining('Grant SHA-256 · $grant'), findsOneWidget);
+    await tap(t, 'I reviewed the results');
+    expect(controller.bench!.report!['steps'][5]['status'], 'Passed');
+  });
 }

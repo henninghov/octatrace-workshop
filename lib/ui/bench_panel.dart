@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../domain/bench_definition.dart';
 import '../domain/bench_session.dart';
+import '../domain/registry.dart';
 import '../domain/workshop_controller.dart';
 import 'firmware_checks_panel.dart';
 
@@ -91,6 +92,7 @@ class _BenchPanelState extends State<BenchPanel> {
         guide['key'] == 'cleanup-startup-diagnostics-device';
     final reentry = guide['key'] == 'c83-crypto-reentry-device';
     final authority = guide['key'] == BenchDefinition.authorityKey;
+    final coreSetupReadback = displayedDefinition.observesCoreSetup;
     final reportInspection = guide['key'] == BenchDefinition.reportKey;
     final peerInspection = guide['key'] == BenchDefinition.peerInspectionKey;
     final authorityPreparation =
@@ -121,6 +123,7 @@ class _BenchPanelState extends State<BenchPanel> {
         cryptoProbe ||
         rtc2 ||
         authority ||
+        coreSetupReadback ||
         reportInspection ||
         peerInspection ||
         paired;
@@ -287,6 +290,7 @@ class _BenchPanelState extends State<BenchPanel> {
             s.pairedDefinition == null &&
             s.recoveryDefinition == null &&
             s.authorityDefinition == null &&
+            s.coreSetupReadbackDefinition == null &&
             s.reportDefinition == null &&
             s.peerInspectionDefinition == null &&
             s.authorityPreparationDefinition == null &&
@@ -339,6 +343,8 @@ class _BenchPanelState extends State<BenchPanel> {
                     s.cryptoReentryDefinition!,
                   if (s.cryptoKeysDefinition != null) s.cryptoKeysDefinition!,
                   if (s.authorityDefinition != null) s.authorityDefinition!,
+                  if (s.coreSetupReadbackDefinition != null)
+                    s.coreSetupReadbackDefinition!,
                   if (s.reportDefinition != null) s.reportDefinition!,
                   if (s.peerInspectionDefinition != null)
                     s.peerInspectionDefinition!,
@@ -537,6 +543,8 @@ class _BenchPanelState extends State<BenchPanel> {
                   ? "${peerInspection ? 'Peer credential storage' : 'Confirmation storage'} · ${report['steps'][3]['evidence']['frame']['classification']} · SHA-256 ${report['steps'][3]['evidence']['frame']['sha256']}"
                   : authority
                   ? "Authority storage · ${report['steps'][3]['evidence']['frame']['classification']} · SHA-256 ${report['steps'][3]['evidence']['frame']['sha256']}"
+                  : coreSetupReadback
+                  ? 'CORE setup · Ready'
                   : measuredDiagnostic
                   ? "${rtc2
                         ? 'RTC2 observation'
@@ -561,6 +569,18 @@ class _BenchPanelState extends State<BenchPanel> {
                   ? "Storage · ${report['steps'][3]['evidence']['frame']['state']} · SHA-256 ${report['steps'][3]['evidence']['frame']['sha256']}"
                   : "USB readback · ${report['steps'][3]['evidence']['frame']['serial']}",
             ),
+          if (viewing && coreSetupReadback)
+            if (report['steps'][3]['evidence'] case {
+              'frame': {'setup': final Json setup},
+            })
+              SelectableText(
+                "CORE UUID · ${setup['core']}\n"
+                "LINK UUID · ${setup['link']}\n"
+                "Grant revision · ${setup['grant_revision']}\n"
+                "CORE ownership SHA-256 · ${setup['core_ownership_sha256']}\n"
+                "LINK ownership SHA-256 · ${setup['link_ownership_sha256']}\n"
+                "Grant SHA-256 · ${setup['grant_sha256']}",
+              ),
           if (viewing) ...[
             if (report['steps'][3]['evidence'] case {
               'frame': {

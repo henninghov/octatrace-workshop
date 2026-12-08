@@ -250,12 +250,19 @@ final class FirstSetupGateway extends SetupGateway
   }
 
   @override
-  Future<String> releaseFirstSetup(String deviceId, String review) async {
+  Future<String> releaseFirstSetup(
+    String deviceId,
+    String review, {
+    bool reports = false,
+  }) async {
     expect(deviceId, f.device);
     expect(review, 'd' * 596);
+    if (reports) reportReleases++;
     releases++;
     return 'ac' * 160;
   }
+
+  int reportReleases = 0;
 }
 
 final class FirstSetupRunner extends SetupRunner
@@ -267,8 +274,9 @@ final class FirstSetupRunner extends SetupRunner
     String account,
     Json selection,
     String attemptId,
-    Future<Json> Function(Json review) confirm,
-  ) async {
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  }) async {
     expect(account, f.actor);
     expect(attemptId, requestId);
     expect(selection, {
@@ -285,6 +293,11 @@ final class FirstSetupRunner extends SetupRunner
     final reply = await confirm({
       'review_token': scenario == 'bad review' ? 'invalid' : 'a' * 64,
       'review': 'd' * 596,
+      if (reports) ...{
+        'activation_id': scenario == 'bad activation' ? 'invalid' : 'ab' * 32,
+        'boot': '11' * 16,
+        'state': scenario == 'ready' ? 3 : 1,
+      },
     });
     if (reply['confirm'] == false) {
       expect(reply, {'confirm': false, 'review_token': 'a' * 64});
@@ -293,12 +306,19 @@ final class FirstSetupRunner extends SetupRunner
     expect(reply, {
       'confirm': true,
       'review_token': 'a' * 64,
-      'release': 'ac' * 160,
+      if (scenario != 'ready') 'release': 'ac' * 160,
     });
     return {
       'attempt_id': scenario == 'wrong attempt' ? 'wrong' : attemptId,
       'passed': true,
       'restart': {
+        if (reports)
+          'activation': {
+            'state': 3,
+            'activation_id':
+                (scenario == 'changed activation' ? 'ba' : 'ab') * 32,
+            'boot': (scenario == 'same boot' ? '11' : '12') * 16,
+          },
         'startup': {
           'peer': 4,
           'journal': scenario == 'unverified restart' ? 1 : 4,
@@ -398,6 +418,46 @@ void main() {
         'First-setup storage verified after restart.',
       ]),
     );
+  });
+
+  test('report storage needs the same activation on a new boot and skips signing ready copies', () async {
+    final operator = FirstSetupGateway();
+    final storage = FirstSetupRunner();
+    final controller = WorkshopController(
+      operator,
+      f.Runner(),
+      journal,
+      provisioner: storage,
+      idFactory: () => requestId,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await controller.closed;
+    });
+    await f.signIn(controller);
+    final device = controller.registry!.devices.single;
+    final article = controller.registry!.articles.single;
+    for (final (scenario, error, releases) in [
+      ('bad activation', 'review did not verify', 0),
+      ('cancel', null, 0),
+      ('same boot', 'did not verify after restart', 1),
+      ('changed activation', 'did not verify after restart', 2),
+      ('verified', null, 3),
+      ('ready', null, 3),
+    ]) {
+      storage.scenario = scenario;
+      await controller.prepareFirstSetup(
+        device,
+        article,
+        target,
+        build,
+        () async => scenario != 'cancel',
+        reports: true,
+      );
+      expect(controller.message, error == null ? isNull : contains(error));
+      expect(operator.reportReleases, releases);
+      expect(operator.releases, releases);
+    }
   });
 
   test(

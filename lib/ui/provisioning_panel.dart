@@ -24,15 +24,18 @@ class ProvisioningPanel extends StatefulWidget {
 
 class _ProvisioningPanelState extends State<ProvisioningPanel> {
   String? targetKey, source;
-  Future<bool> _confirmFirstSetup() async {
+  Future<bool> _confirmFirstSetup({bool reports = false}) async {
     if (!mounted) return false;
     final value = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Initialize first-setup storage'),
+        title: Text(
+          reports ? 'Verify report storage' : 'Initialize first-setup storage',
+        ),
         content: Text(
-          'Device ${widget.device.serial}. Workshop will prepare and verify the empty peer registry '
-          'and authority journal, then restart the device and check both stores. '
+          'Device ${widget.device.serial}. ${reports ? 'Workshop will activate verified empty report storage or complete its verified first copy. '
+                    'It will then restart the device and check both copies. ' : 'Workshop will prepare and verify the empty peer registry and authority journal, '
+                    'then restart the device and check both stores. '}'
           'Keep the selected device connected by USB.',
         ),
         actions: [
@@ -267,6 +270,27 @@ class _ProvisioningPanelState extends State<ProvisioningPanel> {
                       ),
                 child: const Text('Prepare first-setup storage'),
               ),
+            if (eligible &&
+                widget.article != null &&
+                device.state == 'provisioned' &&
+                c.supportsFirstSetup)
+              OutlinedButton(
+                onPressed:
+                    c.busy ||
+                        !matches ||
+                        target?.mode != 'app' ||
+                        firmware == null
+                    ? null
+                    : () => c.prepareFirstSetup(
+                        device,
+                        widget.article!,
+                        target!,
+                        firmware,
+                        () => _confirmFirstSetup(reports: true),
+                        reports: true,
+                      ),
+                child: const Text('Activate report storage'),
+              ),
             if (c.busy)
               OutlinedButton(onPressed: c.cancel, child: const Text('Cancel')),
             if (c.pendingEvidence > 0)
@@ -277,6 +301,13 @@ class _ProvisioningPanelState extends State<ProvisioningPanel> {
           ],
         ),
         const SizedBox(height: 16),
+        if (c.verifiedReportStorage?.deviceId == device.id &&
+            c.verifiedReportStorage?.source == firmware?.source &&
+            c.verifiedReportStorage?.hardware == target?.hardware)
+          const CopyableText(
+            label: 'Report storage',
+            value: 'Report storage verified after restart.',
+          ),
         if (c.provisioningDeviceId == device.id &&
             c.provisioningOutcome != null)
           Row(

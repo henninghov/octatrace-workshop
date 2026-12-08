@@ -4,11 +4,11 @@
   "source_repository": "octatrace-firmware",
   "path": "vendor/setup-transfer",
   "files": {
-    "vectors.json": "001c2b9a17e4873bee299ac8010c9724594ff4cb63ba03e75107a03814bef8e7",
-    "record.schema.json": "4f79a1d24d37a7ebb482130c53c05e9880522bb9d554506140a479684eb036ac",
-    "codec.py": "25f594dd001dcb9da9480058a3519813d9144bb2023f4eeb4b3a070de3159006",
-    "profile.json": "3da9a73abfa2dd4b3d011d4c3eb255dd4a840d947d60bbafb549f7087538a563",
-    "reference.mjs": "92b346bae56b6b0747a540cc251a597050be3f928c8d47c15dcaad4c731ab900"
+    "vectors.json": "831af5a79d1da25fa35c92825a32a5c0f09ccf4e0afd54521b04bec1024cbbfd",
+    "record.schema.json": "6d2c47141ace55cd120fda4a7692be93a3eed1b2f5edf74e850e19d22acfe55c",
+    "codec.py": "1fff9fa304858e7b2d8be2aeaf693a6dfb2db2b91251a1497bc0114feec702a3",
+    "profile.json": "ed6008419d4b69cf51d498ee56d29e0299c753c0058eefb1f632f2ff22ac2c87",
+    "reference.mjs": "a96a76ca4997e378a7c59387334694e2246f20c950344980bfaab6fbb1c2de42"
   },
   "requires_device_credential_files_sha256": {
     "codec.py": "69aa7463b5bf22e2847008d721bf64d66493710c2b5b3c38e263c05ac512e752",

@@ -35,6 +35,11 @@ final class BenchDefinition {
       '0292bff31887e676c12bb978f404c1a41fb52fdec98d2992c07f45289b9e2459';
   static const authorityAsset =
       'assets/bench/c852-authority-inspection.v1.json';
+  static const coreSetupReadbackAsset =
+      'assets/bench/c8851-core-setup-readback.v1.json';
+  static const coreSetupReadbackKey = 'c8851-core-setup-readback-device';
+  static const coreSetupReadbackDigest =
+      '210567a46bafc88b4597c155241c03badc82171e4c8475e7e37e617b7fb6474b';
   static const factoryAuthorityAsset =
       'assets/bench/c883-factory-authority-inspection.v1.json';
   static const factoryAuthorityDigest =
@@ -60,6 +65,10 @@ final class BenchDefinition {
       'assets/bench/c865-peer-inspection.v3.json';
   static const c884LinkUpdateDigest =
       '692f33762b165a49fc8d28b6b65247e31120c96a90559ed74ad4f7d2133788aa';
+  static const c885LinkUpdateAsset =
+      'assets/bench/c865-peer-inspection.v4.json';
+  static const c885LinkUpdateDigest =
+      'f0b33a5dfed39cea374c995a6df95d3481a6382dc08ad44a32ed2dabbcb06bbc';
   static const authorityKey = 'c852-authority-inspection-device';
   static const authorityDigest =
       'dbf267bcc97f61a4bbf6734fc9dd1c888162fbdd5c304d7d44f468e7678074fa';
@@ -123,11 +132,13 @@ final class BenchDefinition {
         snapshotDigest != pairedDigest &&
         snapshotDigest != recoveryDigest &&
         snapshotDigest != authorityDigest &&
+        snapshotDigest != coreSetupReadbackDigest &&
         snapshotDigest != factoryAuthorityDigest &&
         snapshotDigest != reportDigest &&
         snapshotDigest != peerInspectionDigest &&
         snapshotDigest != peerStartupDigest &&
         snapshotDigest != c884LinkUpdateDigest &&
+        snapshotDigest != c885LinkUpdateDigest &&
         snapshotDigest != authorityPreparationDigest &&
         snapshotDigest != rtc2Digest &&
         snapshotDigest != legacyRtc2Digest &&
@@ -153,9 +164,11 @@ final class BenchDefinition {
 
   final String snapshot;
   final String snapshotDigest;
+  bool get observesCoreSetup => snapshotDigest == coreSetupReadbackDigest;
   bool get observesAuthorityStartup =>
       snapshotDigest == peerStartupDigest ||
-      snapshotDigest == c884LinkUpdateDigest;
+      snapshotDigest == c884LinkUpdateDigest ||
+      snapshotDigest == c885LinkUpdateDigest;
   bool get checksCredentialAfterRestart {
     final data = guide;
     return {

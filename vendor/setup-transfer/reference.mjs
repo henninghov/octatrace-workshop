@@ -3,7 +3,9 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 const kinds={factory_credential:[1,271],ownership_receipt:[2,270],phone_controller:[3,270],
- core_link:[4,270],setup_challenge:[5,426],setup_proof:[6,151],installation_report:[7,384],phone_custody:[8,32]};
+ core_link:[4,270],setup_challenge:[5,426],setup_proof:[6,151],installation_report:[7,384],phone_custody:[8,32],
+ authority_release:[9,317],authority_attempt_challenge:[10,158],authority_attempt_proof:[11,64],core_enrollment:[12,280],
+ authority_ordered_release:[13,325]};
 const fail=()=>{throw Error('Invalid setup transfer');};
 function uuid(value){
  if(typeof value!=='string'||!(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/).test(value))fail();
@@ -16,6 +18,7 @@ export function encode(f){
  if(typeof f.body_hex!=='string'||!(/^(?:[0-9a-f]{2})+$/).test(f.body_hex)||f.body_hex.length>max*2)fail();
  const body=Buffer.from(f.body_hex,'hex');
  if(f.kind==='phone_custody'&&(body.length!==32||body.every(n=>n===0)))fail();
+ if(code>=9&&body.length!==max)fail();
  const header=Buffer.alloc(68);header[0]=1;header[1]=code;uuid(f.device_uuid).copy(header,2);uuid(f.correlation_uuid).copy(header,18);
  header.writeUInt16LE(body.length,34);createHash('sha256').update(body).digest().copy(header,36);
  return Buffer.concat([header,body]);

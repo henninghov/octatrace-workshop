@@ -60,6 +60,7 @@ final class ClaimedUpdateSession {
       '5d275063e8e55f2017e083a366a58844112d1e1ffa4ffcae5aaf30bdb09db500',
       '9f85d67f287b878272a6340192f3662187b5f873beb65c78e6a7c4d02edd5d94',
       '02ee901c3ad59a7df04b4d532ad7b7f64f499fbd0e95f7c76af1940cb001a06f',
+      '0fdf74b138cefd56dcf0926b426cbe4876b1e442870c5fb6d8bc8dbf382725ae',
     }.contains(guideHash)) {
       throw const FormatException('Unknown firmware update guide');
     }

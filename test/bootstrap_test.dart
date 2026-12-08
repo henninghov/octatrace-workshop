@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octatrace_workshop/domain/bench_definition.dart';
+import 'package:octatrace_workshop/domain/registry.dart';
 import 'package:octatrace_workshop/main.dart' as entry;
 import 'package:octatrace_workshop/ui/workshop_app.dart';
 
@@ -36,6 +37,36 @@ void main() {
         expect(
           bench.peerInspectionDefinition?.snapshotDigest,
           BenchDefinition.peerStartupDigest,
+        );
+      }
+      if (const bool.fromEnvironment('VERIFY_C885_SETUP_BUNDLES')) {
+        expect(bench.coreSetupReadbackDefinition?.observesCoreSetup, isTrue);
+        final link = ArticleRevision.fromJson({
+          'id': 'revision',
+          'article_id': 'article',
+          'code': 'LINK',
+          'name': 'LINK',
+          'role': 'Link',
+          'revision': 1,
+          'case_version': '1',
+          'parts': [],
+        });
+        final device = DeviceRecord.fromJson({
+          'id': 'synthetic-link',
+          'serial': 'D000000000001',
+          'article_revision_id': link.id,
+          'provisioning_state': 'provisioned',
+        });
+        final update = controller.claimedUpdateFactory!(
+          'test-account',
+          device,
+          link,
+          () => true,
+        );
+        expect(update.guide['revision'], 5);
+        expect(
+          update.guide['after_source'],
+          bench.coreSetupReadbackDefinition!.builds.single.source,
         );
       }
       await tester.runAsync(() async {

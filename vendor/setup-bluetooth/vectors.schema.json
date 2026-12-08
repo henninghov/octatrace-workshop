@@ -1,6 +1,6 @@
 {
   "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "type":"object","additionalProperties":false,"required":["revision","exchanges","find"],
+  "type":"object","additionalProperties":false,"required":["revision","exchanges","find","ordered_result"],
   "properties":{
     "revision":{"const":1},
     "exchanges":{"type":"array","minItems":1,"items":{
@@ -12,7 +12,10 @@
       }
     }},
     "find":{"type":"object","additionalProperties":false,"required":["target","request","matched","ended"],
-      "properties":{"target":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},"request":{"$ref":"#/$defs/target"},"matched":{"$ref":"#/$defs/target"},"ended":{"$ref":"#/$defs/target"}}}
+      "properties":{"target":{"$ref":"#/$defs/uuid4"},"request":{"$ref":"#/$defs/target"},"matched":{"$ref":"#/$defs/target"},"ended":{"$ref":"#/$defs/target"}}},
+    "ordered_result":{"type":"object","additionalProperties":false,"required":["delivery","verified"],
+      "properties":{"delivery":{"$ref":"#/$defs/uuid4"},"verified":{"$ref":"#/$defs/target"}}}
   },
-  "$defs":{"control":{"type":"string","pattern":"^[0-9a-f]{24}$"},"target":{"type":"string","pattern":"^[0-9a-f]{40}$"}}
+  "$defs":{"control":{"type":"string","pattern":"^[0-9a-f]{24}$"},"target":{"type":"string","pattern":"^[0-9a-f]{40}$"},
+    "uuid4":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"}}
 }

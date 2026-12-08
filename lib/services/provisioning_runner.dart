@@ -109,13 +109,20 @@ final class ProcessProvisioningRunner
     String account,
     Json selection,
     String attemptId,
-    Future<Json> Function(Json review) confirm,
-  ) async {
-    const setupPins = {
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  }) async {
+    final setupPins = {
       'tools/first_setup.py':
           '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
       'contracts/first-setup/v1.json':
           'df23a9908d25da1c553f422cc160e1fb3d98d094138f5dfc646e6b66227fa3c7',
+      if (reports) ...{
+        'tools/report_activation.py':
+            'ca5bf0cdb7344aae21c2e650b876d54ff09d42fb8c6456736daa28b09e173e7f',
+        'contracts/first-setup/report-activation-v1.json':
+            '65229107bd038ea381a9c352f557d82232d87bc116f5242f760b61c9febbb400',
+      },
     };
     final role = selection['role'], source = selection['source'];
     if (role is! String ||
@@ -131,13 +138,17 @@ final class ProcessProvisioningRunner
     final files = data is Json ? data['source_files'] : null;
     if (files is! Json ||
         setupPins.entries.any((entry) => files[entry.key] != entry.value)) {
-      throw const ProvisioningFailure(
-        'This firmware build does not support first-setup storage. Select a compatible qualified build.',
-      );
+      throw reports
+          ? const ProvisioningFailure(
+              'This firmware build does not support report storage activation. Select a compatible qualified build.',
+            )
+          : const ProvisioningFailure(
+              'This firmware build does not support first-setup storage. Select a compatible qualified build.',
+            );
     }
     return _execute(
       account,
-      'first-setup',
+      reports ? 'report-activation' : 'first-setup',
       {'selection': selection, 'attempt_id': attemptId},
       setupPins,
       null,
@@ -169,7 +180,9 @@ final class ProcessProvisioningRunner
     bool peer = false,
   }) async {
     final startup = peer && guide.observesAuthorityStartup;
+    final coreSetup = !peer && !report && guide.observesCoreSetup;
     if (!startup &&
+        !coreSetup &&
         guide.snapshotDigest !=
             (peer
                 ? BenchDefinition.peerInspectionDigest
@@ -189,6 +202,8 @@ final class ProcessProvisioningRunner
                 ? 'authority_startup'
                 : peer
                 ? 'peer_inspection'
+                : coreSetup
+                ? 'core_setup_readback'
                 : 'authority_inspection'}.py',
             '--check-image',
             if (report) '--report',
@@ -753,7 +768,8 @@ final class ProcessProvisioningRunner
     String publicKey, {
     void Function(Json)? onDiagnostic,
   }) async {
-    if (read.definition.snapshotDigest != BenchDefinition.authorityDigest) {
+    if (read.definition.snapshotDigest != BenchDefinition.authorityDigest &&
+        !read.definition.observesCoreSetup) {
       throw const BenchBlocked('Select the reviewed authority inspection.');
     }
     return _readAuthority(
@@ -770,9 +786,10 @@ final class ProcessProvisioningRunner
     BenchDefinition guide,
     void Function(Json)? onDiagnostic,
   ) async {
+    final coreSetup = guide.observesCoreSetup;
     final result = await _execute(
       account,
-      'authority-inspection',
+      coreSetup ? 'core-setup-readback' : 'authority-inspection',
       selection,
       guide.runnerFiles,
       onDiagnostic,
@@ -805,7 +822,10 @@ final class ProcessProvisioningRunner
           summary['classification'] == state &&
           jsonEncode(summary['banks']) ==
               jsonEncode(banks.map((bank) => states[bank]).toList()) &&
-          summary['definition'] == 'c852-authority-inspection.v1' &&
+          summary['definition'] ==
+              (coreSetup
+                  ? 'c8851-core-setup-readback.v1'
+                  : 'c852-authority-inspection.v1') &&
           summary['revision'] == 1 &&
           summary['outcome'] == 'passed' &&
           summary['role'] == selection['role'] &&
@@ -831,13 +851,47 @@ final class ProcessProvisioningRunner
                 scan['state'] == first['state'] &&
                 jsonEncode(scan['banks']) == jsonEncode(banks) &&
                 scan['sha256'] == summary['sha256'],
-          )) {
+          ) &&
+          (!coreSetup || _matchesCoreSetup(selection, summary, rows))) {
         return {...summary, ...result};
       }
     }
     throw const ProvisioningFailure(
       'Authority storage reads did not confirm one stable result for this board.',
     );
+  }
+
+  bool _matchesCoreSetup(Json selection, Json summary, List rows) {
+    final setup = summary['setup'];
+    if (setup is! Json ||
+        selection['role'] != 'Core' ||
+        summary['classification'] != 'existing' ||
+        setup['state'] != 'ready' ||
+        setup['core'] !=
+            (selection['device_id'] as String).replaceAll('-', '')) {
+      return false;
+    }
+    return [rows[1], rows[2]].every((row) {
+      final readback = row['setup'];
+      return readback is Json &&
+          readback['type'] == 'core_setup_readback' &&
+          readback['readback_version'] == 1 &&
+          readback['inspection'] == row['frame']['request'] &&
+          readback['role'] == selection['role'] &&
+          readback['hardware'] == selection['hardware'] &&
+          readback['build'] == selection['source'] &&
+          readback['boot'] == summary['boot'] &&
+          const [
+            'state',
+            'core',
+            'link',
+            'journal_generation',
+            'grant_revision',
+            'core_ownership_sha256',
+            'link_ownership_sha256',
+            'grant_sha256',
+          ].every((key) => setup[key] != null && readback[key] == setup[key]);
+    });
   }
 
   Future<Json> readReport(
@@ -1753,6 +1807,7 @@ final class ProcessProvisioningRunner
           'credential-readiness',
           'startup-diagnostics',
           'authority-inspection',
+          'core-setup-readback',
           'report-inspection',
           'peer-inspection',
           'authority-startup',
@@ -1765,6 +1820,7 @@ final class ProcessProvisioningRunner
           'credential-delivery',
           'credential-installation',
           'first-setup',
+          'report-activation',
           'credential-preparation',
           'authority-preparation',
           'update-proof',
@@ -1790,10 +1846,14 @@ final class ProcessProvisioningRunner
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
-        : command == 'first-setup' || command == 'credential-installation'
+        : const {
+            'first-setup',
+            'report-activation',
+            'credential-installation',
+          }.contains(command)
         ? [
             '-B',
-            '$firmwareRoot/tools/${command == 'first-setup' ? 'first_setup' : 'credential_installation'}.py',
+            '$firmwareRoot/tools/${command.replaceAll('-', '_')}.py',
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
@@ -1814,6 +1874,8 @@ final class ProcessProvisioningRunner
             '$firmwareRoot/tools/authority_inspection.py',
             if (command == 'report-inspection') '--report',
           ]
+        : command == 'core-setup-readback'
+        ? ['-B', '$firmwareRoot/tools/core_setup_readback.py']
         : command == 'rtc2-observe'
         ? ['-B', '$firmwareRoot/tools/rtc2_observe.py', 'quick']
         : command == 'startup-diagnostics'
@@ -1834,6 +1896,7 @@ final class ProcessProvisioningRunner
     String? input;
     if (pairedCommand ||
         command == 'authority-inspection' ||
+        command == 'core-setup-readback' ||
         command == 'report-inspection' ||
         command == 'peer-inspection' ||
         command == 'authority-startup' ||
@@ -1847,6 +1910,7 @@ final class ProcessProvisioningRunner
         command == 'credential-delivery' ||
         command == 'credential-installation' ||
         command == 'first-setup' ||
+        command == 'report-activation' ||
         command == 'credential-preparation' ||
         authorityMaintenance ||
         command == 'update-proof') {
@@ -2087,10 +2151,16 @@ final class ProcessProvisioningRunner
       if (eventError != null) throw eventError!;
       if (confirmationError != null) throw confirmationError!;
       if (output[2] != 0 || inputError != null) {
+        if (command == 'report-activation') {
+          throw const ProvisioningFailure(
+            'Report storage activation stopped. Keep the saved attempt and check storage before retrying in normal USB mode.',
+          );
+        }
         if (command == 'identity' ||
             command == 'credential-inspection' ||
             command == 'credential-readiness' ||
             command == 'authority-inspection' ||
+            command == 'core-setup-readback' ||
             command == 'report-inspection' ||
             command == 'peer-inspection' ||
             command == 'authority-startup' ||
@@ -2154,6 +2224,7 @@ final class ProcessProvisioningRunner
       final decoded = utf8.decode(output[0] as List<int>);
       if (command == 'rtc2-observe' ||
           command == 'authority-inspection' ||
+          command == 'core-setup-readback' ||
           command == 'report-inspection' ||
           command == 'peer-inspection' ||
           command == 'authority-startup' ||

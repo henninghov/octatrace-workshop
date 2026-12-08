@@ -45,6 +45,9 @@ Future<void> main() async {
   final authorityGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.authorityAsset),
   );
+  final coreSetupReadbackGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.coreSetupReadbackAsset),
+  );
   final factoryAuthorityGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.factoryAuthorityAsset),
   );
@@ -59,6 +62,9 @@ Future<void> main() async {
   );
   final c884LinkUpdateDependency = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.c884LinkUpdateAsset),
+  );
+  final c885LinkUpdateDependency = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.c885LinkUpdateAsset),
   );
   final provisioner = ProcessProvisioningRunner(
     firmware,
@@ -99,6 +105,10 @@ Future<void> main() async {
       configured &&
       firmware.isNotEmpty &&
       await provisioner.supportsAuthorityInspection(authorityGuide);
+  final coreSetupReadbackAvailable =
+      configured &&
+      firmware.isNotEmpty &&
+      await provisioner.supportsAuthorityInspection(coreSetupReadbackGuide);
   final reportAvailable =
       configured &&
       firmware.isNotEmpty &&
@@ -115,6 +125,10 @@ Future<void> main() async {
       configured &&
       firmware.isNotEmpty &&
       await provisioner.supportsPeerInspection(c884LinkUpdateDependency);
+  final c885LinkUpdateAvailable =
+      configured &&
+      firmware.isNotEmpty &&
+      await provisioner.supportsPeerInspection(c885LinkUpdateDependency);
   final rtc2Definition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.rtc2Asset),
   );
@@ -145,7 +159,9 @@ Future<void> main() async {
         : 'assets/bench/claimed-firmware-update.v11.json',
   );
   final linkUpdateGuide = await rootBundle.loadString(
-    c884LinkUpdateAvailable
+    c885LinkUpdateAvailable
+        ? 'assets/bench/claimed-link-firmware-update.v5.json'
+        : c884LinkUpdateAvailable
         ? 'assets/bench/claimed-link-firmware-update.v4.json'
         : startupAvailable
         ? 'assets/bench/claimed-link-firmware-update.v3.json'
@@ -185,7 +201,10 @@ Future<void> main() async {
                   : '$firmware/build/test-venv/bin/python',
               firmwareFonts: firmwareFonts,
               supportsClaimedLinkUpdate:
-                  c884LinkUpdateAvailable || peerAvailable || reportAvailable,
+                  c885LinkUpdateAvailable ||
+                  c884LinkUpdateAvailable ||
+                  peerAvailable ||
+                  reportAvailable,
               claimedUpdateFactory: (account, device, article, current) =>
                   ClaimedUpdateSession(
                     account: account,
@@ -196,7 +215,9 @@ Future<void> main() async {
                     prove: provisioner.proveUpdateIdentity,
                     store: journal,
                     definition:
-                        article.role == 'Link' && c884LinkUpdateAvailable
+                        article.role == 'Link' && c885LinkUpdateAvailable
+                        ? c885LinkUpdateDependency
+                        : article.role == 'Link' && c884LinkUpdateAvailable
                         ? c884LinkUpdateDependency
                         : peerGuide ??
                               (reportAvailable
@@ -234,6 +255,9 @@ Future<void> main() async {
                 recoveryDefinition: recoveryDefinition,
                 readPair: provisioner.readPairedHandshake,
                 authorityDefinition: authorityAvailable ? authorityGuide : null,
+                coreSetupReadbackDefinition: coreSetupReadbackAvailable
+                    ? coreSetupReadbackGuide
+                    : null,
                 authorityPreparationDefinition: authorityPreparation,
                 readAuthority: provisioner.readAuthority,
                 reportDefinition: reportAvailable ? reportGuide : null,

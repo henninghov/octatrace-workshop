@@ -109,6 +109,15 @@ void main() {
       'device_id': device,
       'review': review,
     });
+    expect(
+      await gateway.releaseFirstSetup(device, review, reports: true),
+      release,
+    );
+    expect(jsonDecode(requests.last.body), {
+      'action': 'release_report_activation',
+      'device_id': device,
+      'review': review,
+    });
     final count = requests.length;
     await expectLater(
       gateway.releaseFirstSetup(device, '${review}00'),

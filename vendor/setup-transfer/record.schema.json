@@ -268,6 +268,171 @@
           }
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "authority_release"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "minLength": 634,
+          "maxLength": 634
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "authority_attempt_challenge"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "minLength": 316,
+          "maxLength": 316
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "authority_attempt_proof"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "minLength": 128,
+          "maxLength": 128
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "core_enrollment"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "minLength": 560,
+          "maxLength": 560
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "authority_ordered_release"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})+$",
+          "minLength": 650,
+          "maxLength": 650
+        }
+      }
     }
   ]
 }

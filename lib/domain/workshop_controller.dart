@@ -48,11 +48,13 @@ final class WorkshopController extends ChangeNotifier {
     ArticleRevision article,
     UsbTarget target,
     FirmwareBuild build,
-    Future<bool> Function() confirm,
-  ) => action(() async {
+    Future<bool> Function() confirm, {
+    bool reports = false,
+  }) => action(() async {
     final account = gateway.accountId!;
     final epoch = _epoch;
     _cancelProvisioning = false;
+    if (reports) verifiedReportStorage = null;
     final runner = provisioner;
     final operator = gateway;
     if (runner is! FactoryStorageRunner ||
@@ -68,10 +70,15 @@ final class WorkshopController extends ChangeNotifier {
         'Choose the matching provisioned development device, USB target and firmware.',
       );
     }
-    _stage('Checking the device and its first-setup storage…');
+    _stage(
+      reports
+          ? 'Checking the device and its report storage…'
+          : 'Checking the device and its first-setup storage…',
+    );
     final key = await IdentityKeyLookup(gateway).find(device, article);
     _provisionCheckpoint(epoch);
     final attempt = _idFactory();
+    String? activationId, originalBoot;
     final result = await (runner as FactoryStorageRunner).initializeFirstSetup(
       account,
       {
@@ -97,14 +104,36 @@ final class WorkshopController extends ChangeNotifier {
             'The first-setup review did not verify.',
           );
         }
+        if (reports) {
+          final id = review['activation_id'], boot = review['boot'];
+          final state = review['state'];
+          if (id is! String ||
+              !hexId(id, 64) ||
+              boot is! String ||
+              !hexId(boot, 32) ||
+              state is! int ||
+              state < 1 ||
+              state > 3) {
+            throw const ProvisioningFailure(
+              'Report storage review did not verify.',
+            );
+          }
+          activationId = id;
+          originalBoot = boot;
+        }
         if (!await confirm()) return {'confirm': false, 'review_token': token};
         _provisionCheckpoint(epoch);
+        if (reports && review['state'] == 3) {
+          _stage('Checking the existing report storage after restart…');
+          return {'confirm': true, 'review_token': token};
+        }
         _stage('Authorizing empty storage and checking after restart…');
         final release = await (operator as FactoryStorageGateway)
-            .releaseFirstSetup(device.id, signed);
+            .releaseFirstSetup(device.id, signed, reports: reports);
         _provisionCheckpoint(epoch);
         return {'confirm': true, 'review_token': token, 'release': release};
       },
+      reports: reports,
     );
     _provisionCheckpoint(epoch);
     if (result['attempt_id'] != attempt) {
@@ -113,10 +142,37 @@ final class WorkshopController extends ChangeNotifier {
       );
     }
     if (result['cancelled'] == true && result['passed'] == false) {
-      _stage('First-setup preparation cancelled.');
+      _stage(
+        reports
+            ? 'Report storage activation cancelled.'
+            : 'First-setup preparation cancelled.',
+      );
       return;
     }
     final restart = result['restart'];
+    if (reports) {
+      final readback = restart is Json ? restart['activation'] : null;
+      if (result['passed'] != true ||
+          activationId == null ||
+          originalBoot == null ||
+          readback is! Json ||
+          readback['state'] != 3 ||
+          readback['activation_id'] != activationId ||
+          readback['boot'] is! String ||
+          !hexId(readback['boot'] as String, 32) ||
+          originalBoot == readback['boot']) {
+        throw const ProvisioningFailure(
+          'Report storage did not verify after restart.',
+        );
+      }
+      verifiedReportStorage = (
+        deviceId: device.id,
+        source: build.source,
+        hardware: target.hardware,
+      );
+      _stage('Report storage verified after restart.');
+      return;
+    }
     if (result['passed'] != true ||
         restart is! Json ||
         restart['startup'] is! Json ||
@@ -225,6 +281,7 @@ final class WorkshopController extends ChangeNotifier {
   UsbInventory? usbInventory;
   String? provisioningStage;
   String? provisioningDeviceId;
+  ({String deviceId, String source, String hardware})? verifiedReportStorage;
   ProvisioningOutcome? provisioningOutcome;
   bool _cancelProvisioning = false;
   bool get provisioningAvailable =>
@@ -274,6 +331,7 @@ final class WorkshopController extends ChangeNotifier {
     usbInventory = null;
     provisioningStage = null;
     provisioningDeviceId = null;
+    verifiedReportStorage = null;
     provisioningOutcome = null;
     readback = null;
     readbackDeviceId = null;
@@ -953,6 +1011,7 @@ final class WorkshopController extends ChangeNotifier {
     usbInventory = null;
     provisioningStage = null;
     provisioningDeviceId = null;
+    verifiedReportStorage = null;
     provisioningOutcome = null;
     _cancelProvisioning = true;
     busy = true;

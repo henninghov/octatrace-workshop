@@ -18,7 +18,12 @@ STRIDE = FRAME_BYTES - FRAME_HEADER
 KINDS = {'factory_credential': (1, 271), 'ownership_receipt': (2, 270),
          'phone_controller': (3, 270), 'core_link': (4, 270),
          'setup_challenge': (5, 426), 'setup_proof': (6, 151),
-         'installation_report': (7, 384), 'phone_custody': (8, 32)}
+         'installation_report': (7, 384), 'phone_custody': (8, 32),
+         'authority_release': (9, 317), 'authority_attempt_challenge': (10, 158),
+         'authority_attempt_proof': (11, 64), 'core_enrollment': (12, 280),
+         'authority_ordered_release': (13, 325)}
+INSTALL_KINDS = ('authority_release', 'authority_attempt_challenge', 'authority_attempt_proof',
+                 'core_enrollment', 'authority_ordered_release')
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 
 
@@ -53,6 +58,8 @@ def encode(kind, device_uuid, correlation_uuid, body):
     if type(body) is not bytes or not 0 < len(body) <= maximum:
         deny()
     if kind == 'phone_custody' and (len(body) != 32 or not any(body)):
+        deny()
+    if kind in INSTALL_KINDS and len(body) != maximum:
         deny()
     return (bytes([1, code]) + uuid_bytes(device_uuid) + uuid_bytes(correlation_uuid)
             + len(body).to_bytes(2, 'little') + hashlib.sha256(body).digest() + body)

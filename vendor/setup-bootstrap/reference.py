@@ -17,6 +17,7 @@ REQUEST_CORE_CREDENTIAL = 0xb5
 HEADER = struct.Struct('<BBH16s')
 POLICIES = ('ownership_receipt', 'phone_controller', 'core_link')
 INPUTS = ('factory_credential', *POLICIES)
+RELEASES = ('authority_release', 'authority_ordered_release')
 STAGED = {'core_credential':(0x11, 'factory_credential'), 'core_owner':(0x12, 'ownership_receipt'),
           'link_credential':(0x21, 'factory_credential'), 'link_owner':(0x22, 'ownership_receipt'),
           'pair_grant':(0x34, 'core_link')}
@@ -108,11 +109,20 @@ class ReceiveLane:
         self.discovery_used = True
         return request
 
-    def offer(self, ticket, data, target, budget):
+    def offer(self, ticket, data, target, budget, *, install_scope=None):
         code, kind, transfer, correlation = parse(data)
         require(code == OPEN and ticket is not None and self.connection.selected == ticket)
         find_context = (ticket.route, ticket.operation) == (1, 2) and ticket.find_signed_context
         require(find_context or (ticket.route, ticket.operation) in ((1, 3), (1, 5), (2, 4)))
+        install = kind in WIRE['INSTALL_KINDS']
+        if install:
+            # The attempt owner supplies the expected delivery and next record kind.
+            if (find_context or not ticket.authority_install or install_scope != (correlation, kind) or
+                    (self.upstream != (kind == 'authority_attempt_challenge')) or
+                    (kind in RELEASES and kind != RELEASES[ticket.ordered_install]) or
+                    (ticket.operation == 3 and kind not in (*RELEASES, 'core_enrollment')) or
+                    (ticket.operation == 5 and kind in ('core_enrollment', 'authority_ordered_release'))):
+                return control(REFUSE, kind, transfer, correlation)
         if self.pending and (self.connection.selected != self.pending[0] or not self.pending[3].live()):
             self.close()
         if not budget.live():
@@ -130,6 +140,8 @@ class ReceiveLane:
             allowed = ('core_credential',)
         elif self.discovery is not None:
             return control(REFUSE, kind, transfer, correlation)
+        if install:
+            allowed = (kind,)
         if (transfer <= self.last_id or kind not in allowed or
                 (kind == 'phone_controller' and ticket.operation != 5)):
             return control(REFUSE, kind, transfer, correlation)

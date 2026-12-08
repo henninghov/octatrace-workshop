@@ -101,6 +101,7 @@ final class BenchSession {
     this.cryptoReentryDefinition,
     this.cryptoKeysDefinition,
     this.authorityDefinition,
+    this.coreSetupReadbackDefinition,
     this.reportDefinition,
     this.peerInspectionDefinition,
     this.authorityPreparationDefinition,
@@ -136,6 +137,7 @@ final class BenchSession {
   final BenchDefinition? cryptoReentryDefinition;
   final BenchDefinition? cryptoKeysDefinition;
   final BenchDefinition? authorityDefinition,
+      coreSetupReadbackDefinition,
       authorityPreparationDefinition,
       reportDefinition,
       peerInspectionDefinition;
@@ -187,7 +189,8 @@ final class BenchSession {
       definition.guide['key'] == 'c83-crypto-reentry-device' ||
       definition.guide['key'] == 'c83-crypto-keys-device';
   bool get isAuthority =>
-      definition.guide['key'] == BenchDefinition.authorityKey;
+      definition.guide['key'] == BenchDefinition.authorityKey ||
+      definition.observesCoreSetup;
   bool get isReport =>
       definition.guide['key'] == BenchDefinition.reportKey ||
       definition.guide['key'] == BenchDefinition.peerInspectionKey;
@@ -230,6 +233,7 @@ final class BenchSession {
         value != cryptoReentryDefinition &&
         value != cryptoKeysDefinition &&
         value != authorityDefinition &&
+        value != coreSetupReadbackDefinition &&
         value != reportDefinition &&
         value != peerInspectionDefinition &&
         value != authorityPreparationDefinition &&

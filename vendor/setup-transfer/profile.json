@@ -53,6 +53,31 @@
     "phone_custody": {
       "code": 8,
       "maximum_body_bytes": 32
+    },
+    "authority_release": {
+      "code": 9,
+      "maximum_body_bytes": 317,
+      "exact_body_bytes": 317
+    },
+    "authority_attempt_challenge": {
+      "code": 10,
+      "maximum_body_bytes": 158,
+      "exact_body_bytes": 158
+    },
+    "authority_attempt_proof": {
+      "code": 11,
+      "maximum_body_bytes": 64,
+      "exact_body_bytes": 64
+    },
+    "core_enrollment": {
+      "code": 12,
+      "maximum_body_bytes": 280,
+      "exact_body_bytes": 280
+    },
+    "authority_ordered_release": {
+      "code": 13,
+      "maximum_body_bytes": 325,
+      "exact_body_bytes": 325
     }
   },
   "bluetooth": {
@@ -73,6 +98,7 @@
   "binding": "Independent intended device/correlation and non-reused live connection generation; monotonic nonzero transfer ID per direction/connection, deny exhaustion. Incoming bytes cannot choose authority or approved context.",
   "reassembly": "One admitted record per direction; fixed 494-byte receive buffer; arbitrary order, exact duplicates produce no second delivery, conflicting same-transfer bytes close and wipe; zero final padding; no allocation from declared length.",
   "custody": "phone_custody body is exact original installation-report signed-content SHA25632; correlation is delivery UUID; device is report target. Only typed durable phone custody plus authenticated expected carrier may release matching retained evidence. Decoding/ATT acceptance is insufficient.",
+  "installation": "Install records carry the original issuer-signed release, target-generated attempt signing message, courier's raw P-256 signature and service-signed CORE enrollment. The v1 release has kind 9 and the ordered v2 release has kind 13. The ordered challenge binds the SHA-256 of the full 261-byte v2 signed body. Device is the installation target and correlation is the delivery UUID. The setup bootstrap profile governs admission. The target independently verifies enrollment, release and fresh courier proof.",
   "security": "UntrustedRecord only. Existing configured factory/ownership-control signature/context verification, monotonic native installation and readback remain mandatory. No private key/QR type or implicit Ready/Start. Wire body hash is distinct from COSE signed-content identity.",
   "deadlines": "No scheduler, timeout number or automatic retry policy selected here. Runtime caller must retain the original measured task deadline, close on cancel/disconnect/expiry, reject late generations and settle borrowed TX memory. Unmeasured numerical freeze remains open.",
   "nearby_setup": "Complete original setup records and evidence over LINK-CORE Bluetooth, then fresh policy/peer/boot-bound first-channel preparation and authenticated bidirectional LoRa validation. The latter needs an explicit role/carrier profile; existing field v2 is unchanged.",

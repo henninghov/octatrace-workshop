@@ -264,12 +264,16 @@ final class SupabaseGateway
   }
 
   @override
-  Future<String> releaseFirstSetup(String deviceId, String review) async {
+  Future<String> releaseFirstSetup(
+    String deviceId,
+    String review, {
+    bool reports = false,
+  }) async {
     if (!factoryUuid(deviceId) || !hexId(review, 596)) {
       throw const FactoryFailure();
     }
     final response = await _factory({
-      'action': 'release_first_setup',
+      'action': reports ? 'release_report_activation' : 'release_first_setup',
       'device_id': deviceId,
       'review': review,
     });

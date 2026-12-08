@@ -123,7 +123,11 @@ abstract interface class ProvisioningGateway {
 }
 
 abstract interface class FactoryStorageGateway {
-  Future<String> releaseFirstSetup(String deviceId, String review);
+  Future<String> releaseFirstSetup(
+    String deviceId,
+    String review, {
+    bool reports = false,
+  });
 }
 
 abstract interface class FactoryStorageRunner {
@@ -131,8 +135,9 @@ abstract interface class FactoryStorageRunner {
     String account,
     Json selection,
     String attemptId,
-    Future<Json> Function(Json review) confirm,
-  );
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  });
 }
 
 final class ProvisioningFailure implements Exception {

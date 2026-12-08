@@ -417,51 +417,67 @@ void main() {
     expect(update.guide['revision'], 13);
   });
 
-  test(
-    'C8.8.4 LINK update requires the inspected 0.4.2 image and a fresh boot',
-    () async {
-      gateway.role = runner.role = 'Link';
-      definition = BenchDefinition.fromSnapshot(
-        File(BenchDefinition.c884LinkUpdateAsset).readAsStringSync(),
-      );
-      final target = definition.builds.single;
-      final previous = BenchDefinition.fromSnapshot(
-        File(BenchDefinition.peerStartupAsset).readAsStringSync(),
-      ).builds.singleWhere((build) => build.role == 'Link');
-      final link = ArticleRevision.fromJson({
-        'id': revisionId,
-        'article_id': articleId,
-        'code': 'SYNTHETIC',
-        'name': 'Synthetic LINK',
-        'role': 'Link',
-        'revision': 1,
-        'case_version': '1',
-        'parts': <Object>[],
-      });
-      final snapshot = File('assets/bench/claimed-link-firmware-update.v4.json')
-          .readAsStringSync();
-      final update = session(snapshot: snapshot, selectedArticle: link);
-      expect(update.guide['revision'], 4);
-      expect(target.version, '0.4.2');
-      expect(update.guide['before_source'], previous.source);
-      expect(update.guide['after_source'], target.source);
-      expect(update.guide['after_artifact'], target.artifact);
-      runner.buildSource = target.source;
-      runner.buildArtifact = '0' * 64;
-      await expectLater(
-        update.preflight(operatorReady: true),
-        throwsFormatException,
-      );
-      expect(runner.commands, isNot(contains('install')));
-      runner.buildArtifact = target.artifact;
-      bootBeforeSource = previous.source;
-      await update.preflight(operatorReady: true);
-      runner.mode = 'bootloader';
-      await update.install(confirmed: true);
-      expect(update.phase, 'verified');
-      expect(calls, [previous.source, target.source]);
-    },
-  );
+  for (final (checkpoint, revision, dependency, previousDependency) in [
+    (
+      'C8.8.4',
+      4,
+      BenchDefinition.c884LinkUpdateAsset,
+      BenchDefinition.peerStartupAsset,
+    ),
+    (
+      'C8.8.5.1',
+      5,
+      BenchDefinition.c885LinkUpdateAsset,
+      BenchDefinition.c884LinkUpdateAsset,
+    ),
+  ]) {
+    test(
+      '$checkpoint LINK update requires the inspected 0.4.2 image and a fresh boot',
+      () async {
+        gateway.role = runner.role = 'Link';
+        definition = BenchDefinition.fromSnapshot(
+          File(dependency).readAsStringSync(),
+        );
+        final target = definition.builds.single;
+        final previous = BenchDefinition.fromSnapshot(
+          File(previousDependency).readAsStringSync(),
+        ).builds.singleWhere((build) => build.role == 'Link');
+        final link = ArticleRevision.fromJson({
+          'id': revisionId,
+          'article_id': articleId,
+          'code': 'SYNTHETIC',
+          'name': 'Synthetic LINK',
+          'role': 'Link',
+          'revision': 1,
+          'case_version': '1',
+          'parts': <Object>[],
+        });
+        final snapshot = File(
+          'assets/bench/claimed-link-firmware-update.v$revision.json',
+        ).readAsStringSync();
+        final update = session(snapshot: snapshot, selectedArticle: link);
+        expect(update.guide['revision'], revision);
+        expect(target.version, '0.4.2');
+        expect(update.guide['before_source'], previous.source);
+        expect(update.guide['after_source'], target.source);
+        expect(update.guide['after_artifact'], target.artifact);
+        runner.buildSource = target.source;
+        runner.buildArtifact = '0' * 64;
+        await expectLater(
+          update.preflight(operatorReady: true),
+          throwsFormatException,
+        );
+        expect(runner.commands, isNot(contains('install')));
+        runner.buildArtifact = target.artifact;
+        bootBeforeSource = previous.source;
+        await update.preflight(operatorReady: true);
+        runner.mode = 'bootloader';
+        await update.install(confirmed: true);
+        expect(update.phase, 'verified');
+        expect(calls, [previous.source, target.source]);
+      },
+    );
+  }
 
   for (final (role, startup) in [
     ('Link', false),

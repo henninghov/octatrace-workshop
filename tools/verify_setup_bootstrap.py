@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import verify_setup_bluetooth as bluetooth
 
-MANIFEST_SHA256 = '2560a7d1dd0767b4939906e1d0a7fa83e8c3d082a30196b3cd7dbfa3091bffcb'
+MANIFEST_SHA256 = '25a90fc84f6f9c024be870b5d40ab133008785aca618f961a91abf17c9dd7d7f'
 
 
 def verify_credential_discovery(ref, vectors):
@@ -78,6 +78,58 @@ def verify_find_context(ref, bluetooth_ref, vectors):
     raise ValueError('Legacy FIND accepted signed context')
 
 
+def verify_install_records(ref, bluetooth_ref, transfer_vectors):
+    selection = bluetooth_ref['Selection']
+    for row in transfer_vectors['valid']:
+        fields = row['fields']
+        kind = fields['kind']
+        if kind not in ref['WIRE']['INSTALL_KINDS']:
+            continue
+        target, delivery = fields['device_uuid'], fields['correlation_uuid']
+        scope = (delivery, kind)
+        upstream = kind == 'authority_attempt_challenge'
+        offer = ref['control'](ref['OPEN'], kind, row['transfer'], delivery)
+        accepted = ref['control'](ref['ACCEPT'], kind, row['transfer'], delivery)
+        refused = ref['control'](ref['REFUSE'], kind, row['transfer'], delivery)
+        for route, operation in ((1, 3), (2, 4), (1, 5)):
+            ordered = kind == 'authority_ordered_release' and operation != 5
+            ticket = selection(1, route, operation, 1, authority_install=True, ordered_install=ordered)
+            connection = SimpleNamespace(selected=ticket)
+            budget = ref['Budget'](lambda: 0, 10)
+            lane = ref['ReceiveLane'](connection, upstream)
+            wrong_direction = ref['ReceiveLane'](connection, not upstream)
+            bluetooth.check(wrong_direction.offer(ticket, offer, target, budget, install_scope=scope) ==
+                            refused, 'wrong installation direction')
+            for wrong_scope in (None, (target, kind), (delivery, 'ownership_receipt')):
+                bluetooth.check(lane.offer(ticket, offer, target, budget, install_scope=wrong_scope) ==
+                                refused, 'wrong installation scope')
+            legacy = selection(1, route, operation, 2)
+            connection.selected = legacy
+            bluetooth.check(lane.offer(legacy, offer, target, budget, install_scope=scope) ==
+                            refused, 'legacy installation offer')
+            connection.selected = ticket
+            if kind in ref['RELEASES'] and operation in (3, 4):
+                wrong_version = selection(1, route, operation, 2, authority_install=True,
+                                          ordered_install=not ordered)
+                connection.selected = wrong_version
+                bluetooth.check(lane.offer(wrong_version, offer, target, budget, install_scope=scope) ==
+                                refused, 'installation release format mismatch')
+                connection.selected = ticket
+            if ((operation == 3 and kind not in (*ref['RELEASES'], 'core_enrollment')) or
+                    (operation == 5 and kind in ('core_enrollment', 'authority_ordered_release'))):
+                bluetooth.check(lane.offer(ticket, offer, target, budget, install_scope=scope) ==
+                                refused, 'installation record belongs to a different hop')
+                continue
+            bluetooth.check(lane.offer(ticket, offer, target, budget, install_scope=scope) ==
+                            accepted, 'installation admission')
+            for frame in reversed(row['frames']):
+                record = lane.receive(ticket, bytes.fromhex(frame))
+            bluetooth.check(record.selector == kind and record.record.body.hex() == fields['body_hex'],
+                            'original installation bytes')
+            bluetooth.check(lane.offer(ticket, offer, target, budget, install_scope=scope) ==
+                            refused, 'retired installation transfer')
+
+
 def verify(root):
     root = root.resolve()
     # This also checks the actual framing, storage and factory-credential snapshots.
@@ -103,7 +155,10 @@ def verify(root):
     ref = runpy.run_path(str(folder/'reference.py'))
     vectors = json.loads((folder/'vectors.json').read_text())
     verify_credential_discovery(ref, vectors)
-    verify_find_context(ref, runpy.run_path(str(root / prefix / 'setup-bluetooth' / 'reference.py')), vectors)
+    bluetooth_ref = runpy.run_path(str(root / prefix / 'setup-bluetooth' / 'reference.py'))
+    verify_find_context(ref, bluetooth_ref, vectors)
+    transfer_vectors = json.loads((root / prefix / 'setup-transfer' / 'vectors.json').read_text())
+    verify_install_records(ref, bluetooth_ref, transfer_vectors)
     for name, code, kind, hex_bytes in vectors['control']:
         fields = (code, kind, vectors['transfer'], vectors['delivery'])
         bluetooth.check(ref['control'](*fields).hex() == hex_bytes and ref['parse'](bytes.fromhex(hex_bytes)) == fields, name)
