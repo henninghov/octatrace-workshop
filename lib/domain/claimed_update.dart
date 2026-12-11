@@ -22,6 +22,20 @@ typedef UpdateProof = Future<Json> Function(
   BenchDefinition definition,
 );
 
+abstract interface class FirmwareUpdateRegistry {
+  Future<String> beginFirmwareUpdate(
+    Json update,
+    FirmwareBuild image,
+    Json before,
+  );
+  Future<void> confirmFirmwareUpdate(Json update);
+}
+
+const firmwareUpdateProofDigest =
+    'f91bc3ab3a18b7b17ac321f3ec4a59a091b5cc3f25254608015593f6da7d98a5';
+const _priorProofDigest =
+    'ee9e0ce34d7dea32bc961140917075f0000a87aae09e4e408790c4f2060982ba';
+
 /// One supervised test-image update. Ownership is checked, never modified.
 final class ClaimedUpdateSession {
   ClaimedUpdateSession({
@@ -33,13 +47,58 @@ final class ClaimedUpdateSession {
     required this.prove,
     required this.store,
     required this.definition,
-    required this.guideSnapshot,
+    String? guideSnapshot,
+    this.updateRegistry,
     required this.newId,
     required this.now,
     required this.workshopFingerprint,
     required this.current,
-  }) {
-    final guideHash = sha256.convert(utf8.encode(guideSnapshot)).toString();
+  }) : guideSnapshot = guideSnapshot ?? _catalogueGuide(definition) {
+    guide = _readGuide(this.guideSnapshot, definition);
+    if (!{'Link', 'Core'}.contains(article.role) ||
+        (!usesCatalogue && (guide['role'] ?? 'Core') != article.role)) {
+      throw const FormatException(
+        'Update guide does not match the device role',
+      );
+    }
+    if (definition.snapshotDigest != guide['owner_dependency_guide_sha256']) {
+      throw const FormatException('Update owner dependencies differ');
+    }
+  }
+
+  static String _guideHash(String snapshot) =>
+      sha256.convert(utf8.encode(snapshot)).toString();
+
+  static String _catalogueGuide(BenchDefinition definition) => jsonEncode({
+    'format': 1,
+    'key': 'claimed-firmware-catalogue-update',
+    'revision': 1,
+    'proof_runner_sha256': firmwareUpdateProofDigest,
+    'owner_dependency_guide_sha256': definition.snapshotDigest,
+    'steps': [
+      {
+        'number': 1,
+        'action': 'Connect the selected device in normal USB mode and choose a qualified image.',
+        'expected':
+            'Workshop verifies the running build and permanent identity.',
+      },
+      {
+        'number': 2,
+        'action': 'Enter USB bootloader mode and confirm the selected image.',
+        'expected': 'Workshop saves the intent and writes the exact qualified application image.',
+      },
+      {
+        'number': 3,
+        'action': 'Keep the device connected until it restarts.',
+        'expected': 'Workshop verifies signed identity and firmware on the new boot, then updates the registry.',
+      },
+    ],
+  });
+
+  static Json _readGuide(String snapshot, BenchDefinition definition) {
+    if (snapshot == _catalogueGuide(definition)) {
+      return jsonDecode(snapshot) as Json;
+    }
     if (!{
       '758fe6368bc74200fe48c8e09786cf72496be413863544807af7da2cd2c43db5',
       'b432bea67e1ef4a8ce05f89375cea8155f5ac83967f7b949a24c87b89031a359',
@@ -61,19 +120,13 @@ final class ClaimedUpdateSession {
       '9f85d67f287b878272a6340192f3662187b5f873beb65c78e6a7c4d02edd5d94',
       '02ee901c3ad59a7df04b4d532ad7b7f64f499fbd0e95f7c76af1940cb001a06f',
       '0fdf74b138cefd56dcf0926b426cbe4876b1e442870c5fb6d8bc8dbf382725ae',
-    }.contains(guideHash)) {
+      'b86b027569e33ce2232b5ea01c4214470c8b814e4ee6983b8cddd86d53cb8911',
+      'bf1a8b7198ecfb6074c93e707ff29745f2a6b8eb06a1430b0fc50561ee526aa4',
+      'fea887f72ee8d98389c21d75d232bde20a669f70db0d11fbe294d706c1426262',
+    }.contains(_guideHash(snapshot))) {
       throw const FormatException('Unknown firmware update guide');
     }
-    guide = jsonDecode(guideSnapshot) as Json;
-    if (!{'Link', 'Core'}.contains(article.role) ||
-        (guide['role'] ?? 'Core') != article.role) {
-      throw const FormatException(
-        'Update guide does not match the device role',
-      );
-    }
-    if (definition.snapshotDigest != guide['owner_dependency_guide_sha256']) {
-      throw const FormatException('Update owner dependencies differ');
-    }
+    return jsonDecode(snapshot) as Json;
   }
 
   final String account;
@@ -84,15 +137,25 @@ final class ClaimedUpdateSession {
   final UpdateProof prove;
   final ClaimedUpdateStore store;
   final BenchDefinition definition;
+  final FirmwareUpdateRegistry? updateRegistry;
   final String guideSnapshot;
   final String Function() newId;
   final DateTime Function() now;
   final Future<String> Function() workshopFingerprint;
   final bool Function() current;
   late final Json guide;
+  bool get usesCatalogue => guide['key'] == 'claimed-firmware-catalogue-update';
   Json? report;
   Json? priorPending;
   bool busy = false;
+  bool get canReviewInterrupted =>
+      (priorPending ?? report)?['phase'] == 'interrupted_after_write' ||
+      priorPending?['phase'] == 'reviewed_after_write';
+  bool get canSyncRegistry =>
+      updateRegistry != null &&
+      ((priorPending ?? report)?['phase'] == 'awaiting_registry' ||
+          (priorPending?['phase'] == 'verified' &&
+              priorPending?['registry_challenge'] != null));
   String get phase => priorPending != null
       ? 'review_required'
       : (report?['phase'] as String? ?? 'new');
@@ -141,7 +204,7 @@ final class ClaimedUpdateSession {
 
   String get role => article.role.toUpperCase();
 
-  Json _selection(String source, String publicKey) => {
+  Json _selection(String? source, String publicKey, {String? challenge}) => {
     'role': article.role,
     'device_id': device.id,
     'serial': device.serial,
@@ -150,6 +213,7 @@ final class ClaimedUpdateSession {
     'hardware': device.hardwareUid,
     'public_key': publicKey,
     'source': source,
+    'challenge': ?challenge,
   };
 
   void _checkProof(Json proof, String source, String publicKey) {
@@ -178,7 +242,125 @@ final class ClaimedUpdateSession {
     return UsbInventory.fromJson(result);
   }
 
-  Future<void> preflight({required bool operatorReady}) async {
+  Future<void> _requireApplicationTarget() async {
+    final inventory = await _inventory();
+    if (inventory.targets.length != 1 ||
+        inventory.targets.single.hardware != device.hardwareUid ||
+        inventory.targets.single.mode != 'app') {
+      throw FormatException('Connect the selected $role in application mode');
+    }
+  }
+
+  Future<void> reviewInterrupted() async {
+    if (busy || !canReviewInterrupted) {
+      throw StateError('No interrupted update is available for review');
+    }
+    busy = true;
+    try {
+      final displayed = (priorPending ?? report)!;
+      final key = await _currentKey();
+      final saved = await store.pendingUpdate(account, device.hardwareUid!);
+      _checkSession();
+      if (saved == null ||
+          saved['id'] != displayed['id'] ||
+          saved['generation'] != displayed['generation'] ||
+          saved['account'] != account ||
+          saved['device_id'] != device.id ||
+          saved['hardware'] != device.hardwareUid ||
+          saved['owner_id'] != device.ownerId ||
+          saved['serial'] != device.serial ||
+          saved['role'] != article.role) {
+        throw const FormatException('The saved update binding changed');
+      }
+      final snapshot = saved['guide_snapshot'] as String;
+      final previousGuide = _readGuide(snapshot, definition);
+      final catalogue =
+          previousGuide['key'] == 'claimed-firmware-catalogue-update';
+      final source = saved['after_source'] as String;
+      if (_guideHash(snapshot) != saved['guide_sha256'] ||
+          (!catalogue &&
+              ((previousGuide['role'] ?? 'Core') != article.role ||
+                  const [
+                    'before_source',
+                    'after_source',
+                    'after_artifact',
+                  ].any((field) => previousGuide[field] != saved[field]))) ||
+          !const {
+            firmwareUpdateProofDigest,
+            _priorProofDigest,
+          }.contains(saved['proof_runner_sha256']) ||
+          !hexId(source, 64) ||
+          const [
+            'proof_runner_sha256',
+            'owner_dependency_guide_sha256',
+          ].any((field) => previousGuide[field] != saved[field])) {
+        throw const FormatException('The saved update guide changed');
+      }
+      final before = saved['before_proof'] as Json;
+      _checkProof(before, saved['before_source'] as String, key);
+      await _requireApplicationTarget();
+      final after = await prove(
+        account,
+        _selection(
+          source,
+          key,
+          challenge: saved['registry_challenge'] as String?,
+        ),
+        definition,
+      );
+      _checkSession();
+      _checkProof(after, source, key);
+      if (after['boot'] == before['boot'] ||
+          after['challenge'] == before['challenge'] ||
+          (saved['registry_challenge'] != null &&
+              after['challenge'] != saved['registry_challenge']) ||
+          await _currentKey() != key) {
+        throw const FormatException(
+          'A fresh target boot and original key are required',
+        );
+      }
+      var reviewed = saved;
+      if (saved['phase'] != 'reviewed_after_write') {
+        final bundle = await workshopFingerprint();
+        _checkSession();
+        if (!hexId(bundle, 64)) {
+          throw const FormatException('Workshop build fingerprint unavailable');
+        }
+        final registryPending = saved['registry_challenge'] != null;
+        reviewed = {
+          ...saved,
+          'phase': registryPending
+              ? 'awaiting_registry'
+              : 'reviewed_after_write',
+          'generation': (saved['generation'] as int) + 1,
+          if (registryPending) 'after_proof': after,
+          'review': {
+            'previous_phase': saved['phase'],
+            'workshop_sha256': bundle,
+            'verified_at': now().toUtc().toIso8601String(),
+            'identity_proof': after,
+          },
+        };
+        await store.saveUpdate(reviewed);
+        priorPending = reviewed;
+        if (registryPending) {
+          await _syncRegistry(reviewed);
+          return;
+        }
+      }
+      _checkSession();
+      await store.releaseUpdate(reviewed);
+      priorPending = null;
+      report = reviewed;
+    } finally {
+      busy = false;
+    }
+  }
+
+  Future<void> preflight({
+    required bool operatorReady,
+    FirmwareBuild? image,
+  }) async {
     if (!operatorReady) {
       throw StateError('Confirm $role is stopped, saved and safely powered');
     }
@@ -198,8 +380,11 @@ final class ClaimedUpdateSession {
       final builds = inventory.builds.where(
         (b) =>
             b.role == article.role &&
-            b.source == guide['after_source'] &&
-            b.artifact == guide['after_artifact'],
+            b.source ==
+                (usesCatalogue ? image?.source : guide['after_source']) &&
+            b.artifact ==
+                (usesCatalogue ? image?.artifact : guide['after_artifact']) &&
+            (!usesCatalogue || b.version == image?.version),
       );
       if (builds.length != 1) {
         throw FormatException('The qualified $role image is unavailable');
@@ -208,6 +393,18 @@ final class ClaimedUpdateSession {
       _checkSession();
       if (!hexId(bundle, 64)) {
         throw const FormatException('Workshop build fingerprint unavailable');
+      }
+      final build = builds.single;
+      final observed = usesCatalogue
+          ? await prove(account, _selection(null, key), definition)
+          : null;
+      _checkSession();
+      final beforeSource =
+          (observed?['build'] ?? guide['before_source']) as String;
+      if (!hexId(beforeSource, 64) || beforeSource == build.source) {
+        throw const FormatException(
+          'Select a different source-qualified firmware image',
+        );
       }
       final r = <String, dynamic>{
         'format': 1,
@@ -219,11 +416,12 @@ final class ClaimedUpdateSession {
         'serial': device.serial,
         'role': article.role,
         'operator_ready_confirmation': true,
-        'before_source': guide['before_source'],
-        'after_source': guide['after_source'],
-        'after_artifact': guide['after_artifact'],
+        'before_source': beforeSource,
+        'after_source': build.source,
+        'after_artifact': build.artifact,
+        'after_version': build.version,
         'guide_snapshot': guideSnapshot,
-        'guide_sha256': sha256.convert(utf8.encode(guideSnapshot)).toString(),
+        'guide_sha256': _guideHash(guideSnapshot),
         'proof_runner_sha256': guide['proof_runner_sha256'],
         'owner_dependency_guide_sha256': definition.snapshotDigest,
         'workshop_sha256': bundle,
@@ -235,13 +433,25 @@ final class ClaimedUpdateSession {
       report = r;
       try {
         _checkSession();
-        final before = await prove(
-          account,
-          _selection(guide['before_source'] as String, key),
-          definition,
-        );
+        final before =
+            observed ??
+            await prove(account, _selection(beforeSource, key), definition);
         _checkSession();
-        _checkProof(before, guide['before_source'] as String, key);
+        _checkProof(before, beforeSource, key);
+        if (updateRegistry != null) {
+          final challenge = await updateRegistry!.beginFirmwareUpdate(
+            r,
+            build,
+            before,
+          );
+          _checkSession();
+          if (!hexId(challenge, 64) || challenge == before['challenge']) {
+            throw const FormatException(
+              'Registry returned an invalid update challenge',
+            );
+          }
+          r['registry_challenge'] = challenge;
+        }
         r['before_proof'] = before;
         r['before_verified_at'] = now().toUtc().toIso8601String();
         r['phase'] = 'awaiting_bootloader';
@@ -261,7 +471,7 @@ final class ClaimedUpdateSession {
 
   Future<String> export(String folder) async {
     _checkSession();
-    final saved = report ?? priorPending;
+    final saved = priorPending ?? report;
     if (busy || saved == null) throw StateError('No saved update report');
     return store.exportUpdate(saved, folder);
   }
@@ -296,8 +506,9 @@ final class ClaimedUpdateSession {
       final builds = inventory.builds.where(
         (b) =>
             b.role == article.role &&
-            b.source == guide['after_source'] &&
-            b.artifact == guide['after_artifact'],
+            b.source == r['after_source'] &&
+            b.artifact == r['after_artifact'] &&
+            b.version == r['after_version'],
       );
       if (inventory.targets.length != 1 ||
           targets.length != 1 ||
@@ -343,20 +554,25 @@ final class ClaimedUpdateSession {
         }
         final after = await prove(
           account,
-          _selection(build.source, key),
+          _selection(
+            build.source,
+            key,
+            challenge: r['registry_challenge'] as String?,
+          ),
           definition,
         );
         _checkSession();
         _checkProof(after, build.source, key);
-        if (after['boot'] == before['boot']) {
+        if (after['boot'] == before['boot'] ||
+            (r['registry_challenge'] != null &&
+                after['challenge'] != r['registry_challenge'])) {
           throw const FormatException('A new boot was not confirmed');
         }
         r['after_proof'] = after;
         r['verified_at'] = now().toUtc().toIso8601String();
-        r['phase'] = 'verified';
+        r['phase'] = updateRegistry == null ? 'verified' : 'awaiting_registry';
         r['generation']++;
         await store.saveUpdate(r);
-        await store.releaseUpdate(r);
       } catch (_) {
         // Never retry a possibly started write. Keep the durable active lock.
         r['phase'] = 'interrupted_after_write';
@@ -364,8 +580,47 @@ final class ClaimedUpdateSession {
         await store.saveUpdate(r);
         rethrow;
       }
+      if (updateRegistry != null) {
+        await _syncRegistry(r);
+      } else {
+        await store.releaseUpdate(r);
+      }
     } finally {
       busy = false;
     }
+  }
+
+  Future<void> syncRegistry() async {
+    if (busy || !canSyncRegistry) {
+      throw StateError('No verified update is awaiting registry sync');
+    }
+    busy = true;
+    try {
+      await _syncRegistry((priorPending ?? report)!);
+    } finally {
+      busy = false;
+    }
+  }
+
+  Future<void> _syncRegistry(Json record) async {
+    _checkSession();
+    if (record['phase'] == 'verified') {
+      await store.releaseUpdate(record);
+      priorPending = null;
+      report = record;
+      return;
+    }
+    final synced = {
+      ...record,
+      'phase': 'verified',
+      'generation': (record['generation'] as int) + 1,
+    };
+    await updateRegistry!.confirmFirmwareUpdate(record);
+    _checkSession();
+    await store.saveUpdate(synced);
+    priorPending = synced;
+    await store.releaseUpdate(synced);
+    priorPending = null;
+    report = synced;
   }
 }

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase/supabase.dart';
 import 'package:octatrace_workshop/domain/factory_enrollment.dart';
+import 'package:octatrace_workshop/domain/provisioning.dart';
 import 'package:octatrace_workshop/domain/registry.dart';
 import 'package:octatrace_workshop/services/memory_pkce.dart';
 import 'package:octatrace_workshop/services/supabase_gateway.dart';
@@ -91,6 +92,95 @@ void main() {
   );
   Future<String> reveal() =>
       gateway.revealFactory(requestId: f.request, deviceId: f.unit().id);
+
+  test('firmware update reserves exact metadata and confirms through the proof verifier', () async {
+    final report = <String, dynamic>{
+      'id': f.request,
+      'device_id': f.unit().id,
+      'account': f.account,
+      'hardware': '11' * 8,
+      'before_proof': {
+        'build': '22' * 32,
+        'boot': '33' * 16,
+        'challenge': '44' * 32,
+      },
+      'after_proof': {
+        'build': '55' * 32,
+        'boot': '66' * 16,
+        'challenge': '77' * 32,
+      },
+    };
+    final image = FirmwareBuild.fromJson({
+      'role': 'Link',
+      'version': '0.4.2',
+      'source': '55' * 32,
+      'artifact': '88' * 32,
+      'manifest': '/synthetic/manifest.json',
+      'label': 'Synthetic LINK',
+    });
+    await expectLater(
+      gateway.confirmFirmwareUpdate(report),
+      throwsA(isA<SessionExpired>()),
+    );
+    await login();
+    reply = 'invalid';
+    await expectLater(
+      gateway.beginFirmwareUpdate(report, image, report['before_proof']),
+      throwsA(isA<ProvisioningFailure>()),
+    );
+    reply = '77' * 32;
+    expect(
+      await gateway.beginFirmwareUpdate(report, image, report['before_proof']),
+      reply,
+    );
+    expect(
+      requests.last.url.path,
+      endsWith('/rpc/workshop_begin_firmware_update'),
+    );
+    expect(
+      jsonDecode(requests.last.body),
+      containsPair('p_artifact', image.artifact),
+    );
+    reply = {'version': 1, 'ok': true, 'device_id': f.unit().id};
+    await gateway.confirmFirmwareUpdate(report);
+    expect(
+      requests.last.url.path,
+      endsWith('/functions/v1/workshop-provisioning'),
+    );
+    expect(jsonDecode(requests.last.body), {
+      'action': 'firmware_update',
+      'request_id': f.request,
+      'before': report['before_proof'],
+      'after': report['after_proof'],
+    });
+  });
+
+  test(
+    'signed rework routes through the authenticated factory service',
+    () async {
+      final request = {
+        'action': 'active_core_rework',
+        'device_id': f.unit().id,
+      };
+      await expectLater(
+        gateway.coreReworkRequest(request),
+        throwsA(isA<SessionExpired>()),
+      );
+      await login();
+      reply = {
+        'v': 1,
+        'ok': true,
+        'active': {'verified': false},
+      };
+      expect(await gateway.coreReworkRequest(request), reply);
+      expect(requests.last.url.path, '/functions/v1/workshop-factory');
+      expect(
+        requests.last.headers['Authorization'],
+        'Bearer synthetic-access-1',
+      );
+      expect(jsonDecode(requests.last.body), request);
+    },
+  );
 
   test('first-setup release binds the signed review to the current operator session', () async {
     final device = f.unit().id;

@@ -140,6 +140,18 @@ abstract interface class FactoryStorageRunner {
   });
 }
 
+abstract interface class FactoryCoreReworkGateway {
+  Future<Json> coreReworkRequest(Json request);
+}
+
+abstract interface class FactoryCoreReworkRunner {
+  Future<Json> runCoreRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  );
+}
+
 final class ProvisioningFailure implements Exception {
   const ProvisioningFailure(this.message);
   final String message;

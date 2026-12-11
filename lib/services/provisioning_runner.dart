@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../domain/bench_definition.dart';
+import '../domain/claimed_update.dart' show firmwareUpdateProofDigest;
 import '../domain/bench_session.dart';
 import '../domain/factory_enrollment.dart';
 import '../domain/ports.dart';
@@ -15,7 +16,10 @@ import '../domain/registry.dart';
 
 /// Thin process adapter; firmware owns USB, crypto, install guards and journal.
 final class ProcessProvisioningRunner
-    implements ProvisioningRunner, FactoryStorageRunner {
+    implements
+        ProvisioningRunner,
+        FactoryStorageRunner,
+        FactoryCoreReworkRunner {
   ProcessProvisioningRunner(
     this.firmwareRoot,
     this.evidenceRoot, {
@@ -158,6 +162,50 @@ final class ProcessProvisioningRunner
 
   Future<bool> supportsAuthorityInspection(BenchDefinition guide) =>
       _supportsStorageInspection(guide, report: false);
+
+  @override
+  Future<Json> runCoreRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  ) async {
+    const pins = {
+      'tools/core_rework.py':
+          'c76875dc6b830c669d9945d3ab6436d0df59cc3c71a0d8f34a404a864a163c7e',
+      'tools/first_setup.py':
+          '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+    };
+    final selection = input['selection'];
+    if (selection is! Json ||
+        selection['role'] != 'Core' ||
+        selection['source'] is! String ||
+        !hexId(selection['source'], 64) ||
+        !factoryUuid(input['attempt_id']) ||
+        !factoryUuid(input['rework_id']) ||
+        input['verify'] != (confirm == null)) {
+      throw const ProvisioningFailure(
+        'Choose a matching CORE rework operation.',
+      );
+    }
+    final source = selection['source'];
+    final manifest = jsonDecode(
+      await File('$firmwareRoot/build/firmware/core/$source/manifest.json')
+          .readAsString(),
+    );
+    final files = manifest is Json ? manifest['source_files'] : null;
+    final reservation = manifest is Json
+        ? manifest['core_rework_reservation']
+        : null;
+    if (files is! Json ||
+        reservation is! Json ||
+        reservation['scope'] != 'signed_reset_epoch' ||
+        pins.entries.any((pin) => files[pin.key] != pin.value)) {
+      throw const ProvisioningFailure(
+        'Select the matching CORE firmware with signed reset support.',
+      );
+    }
+    return _execute(account, 'core-rework', input, pins, null, confirm);
+  }
 
   Future<bool> supportsReportInspection(BenchDefinition guide) =>
       _supportsStorageInspection(guide, report: true);
@@ -1748,7 +1796,9 @@ final class ProcessProvisioningRunner
         proof['busy'] != false ||
         proof['failed'] != false ||
         proof['role'] != selection['role'] ||
-        proof['build'] != selection['source'] ||
+        !hexId(proof['build'] as String? ?? '', 64) ||
+        (selection['source'] != null &&
+            proof['build'] != selection['source']) ||
         proof['hardware'] != selection['hardware'] ||
         proof['public_key'] != selection['public_key'] ||
         proof['device_id'] != selection['device_id'] ||
@@ -1757,7 +1807,9 @@ final class ProcessProvisioningRunner
         proof['article_revision_id'] != selection['article_revision_id'] ||
         !hexId(proof['boot'] as String? ?? '', 32) ||
         !hexId(proof['challenge'] as String? ?? '', 64) ||
-        !hexId(proof['signature'] as String? ?? '', 128)) {
+        !hexId(proof['signature'] as String? ?? '', 128) ||
+        (selection['challenge'] != null &&
+            proof['challenge'] != selection['challenge'])) {
       throw const ProvisioningFailure('Update identity proof does not match.');
     }
     return proof;
@@ -1820,6 +1872,7 @@ final class ProcessProvisioningRunner
           'credential-delivery',
           'credential-installation',
           'first-setup',
+          'core-rework',
           'report-activation',
           'credential-preparation',
           'authority-preparation',
@@ -1831,7 +1884,7 @@ final class ProcessProvisioningRunner
     if (command == 'update-proof' &&
         (program == null ||
             sha256.convert(utf8.encode(program)).toString() !=
-                'ee9e0ce34d7dea32bc961140917075f0000a87aae09e4e408790c4f2060982ba')) {
+                firmwareUpdateProofDigest)) {
       throw const FormatException(
         'Update proof adapter differs from the reviewed version',
       );
@@ -1848,6 +1901,7 @@ final class ProcessProvisioningRunner
           ]
         : const {
             'first-setup',
+            'core-rework',
             'report-activation',
             'credential-installation',
           }.contains(command)
@@ -1910,6 +1964,7 @@ final class ProcessProvisioningRunner
         command == 'credential-delivery' ||
         command == 'credential-installation' ||
         command == 'first-setup' ||
+        command == 'core-rework' ||
         command == 'report-activation' ||
         command == 'credential-preparation' ||
         authorityMaintenance ||
@@ -2151,6 +2206,27 @@ final class ProcessProvisioningRunner
       if (eventError != null) throw eventError!;
       if (confirmationError != null) throw confirmationError!;
       if (output[2] != 0 || inputError != null) {
+        if (command == 'core-rework') {
+          final diagnostic = utf8.decode(
+            output[1] as List<int>,
+            allowMalformed: true,
+          );
+          final match = RegExp(r'^CORE_REWORK_REVIEW_FAILURE=([1-8])$')
+              .firstMatch(diagnostic.trim());
+          final message = const {
+            '1': 'CORE could not verify its original factory credential and key.',
+            '2': 'CORE could not read its ownership-generation storage.',
+            '3': 'CORE ownership-generation storage needs factory review.',
+            '4': 'CORE ownership generation does not match this reset attempt.',
+            '5': 'CORE could not read and hash the setup storage for review.',
+            '6': 'CORE could not generate fresh randomness for the review.',
+            '7': 'CORE could not sign the reset review with its factory key.',
+            '8': 'CORE setup storage could not be verified after restart.',
+          }[match?.group(1)];
+          throw ProvisioningFailure(
+            message ?? 'CORE reset verification stopped. Keep the saved attempt and check the device in normal USB mode.',
+          );
+        }
         if (command == 'report-activation') {
           throw const ProvisioningFailure(
             'Report storage activation stopped. Keep the saved attempt and check storage before retrying in normal USB mode.',

@@ -11,6 +11,7 @@ import 'article_editor.dart';
 import 'copyable_text.dart';
 import 'provisioning_panel.dart';
 import 'factory_panel.dart';
+import 'core_rework_panel.dart';
 import '../domain/factory_enrollment.dart';
 
 const orange = Color(0xfff46628);
@@ -120,7 +121,7 @@ class _WorkshopShellState extends State<WorkshopShell> {
   final email = TextEditingController();
   final port = TextEditingController(), sourceBuild = TextEditingController();
   String page = 'Devices', serialClass = 'D';
-  String? revisionId, deviceId;
+  String? revisionId, deviceId, reworkReviewDeviceId;
   bool creatingDevice = true;
   WorkshopController? get c => widget.controller;
   @override
@@ -251,7 +252,10 @@ class _WorkshopShellState extends State<WorkshopShell> {
                           gap(),
                         ],
                         switch (page) {
-                          'Test bench' => BenchPanel(controller: c!),
+                          'Test bench' => BenchPanel(
+                            controller: c!,
+                            initialDeviceId: reworkReviewDeviceId,
+                          ),
                           'Articles' => articles(),
                           'Provisioning' => provisioning(),
                           'Setup history' => history(),
@@ -450,7 +454,10 @@ class _WorkshopShellState extends State<WorkshopShell> {
               onPressed: c!.busy || (c!.bench?.active ?? false)
                   ? null
                   : () {
-                      setState(() => page = entry.key);
+                      setState(() {
+                        page = entry.key;
+                        reworkReviewDeviceId = null;
+                      });
                       if (entry.key == 'Test bench') c!.enterBench();
                     },
               icon: Icon(
@@ -471,6 +478,7 @@ class _WorkshopShellState extends State<WorkshopShell> {
           onPressed: () {
             deviceId = null;
             revisionId = null;
+            reworkReviewDeviceId = null;
             page = 'Devices';
             c!.signOut();
           },
@@ -677,8 +685,12 @@ class _WorkshopShellState extends State<WorkshopShell> {
     );
   }
 
-  String deviceStatus(DeviceRecord device) =>
-      '${device.state} · ${device.ownerId == null ? 'Unclaimed' : 'Claimed'}';
+  String deviceStatus(DeviceRecord device) {
+    final state = device.state == 'rework_pending'
+        ? 'Rework pending'
+        : device.state;
+    return '$state · ${device.ownerId == null ? 'Unclaimed' : 'Claimed'}';
+  }
 
   Widget provisioning() {
     final revisions = c!.registry!.articles;
@@ -688,6 +700,7 @@ class _WorkshopShellState extends State<WorkshopShell> {
     final article = revisions
         .where((a) => a.id == (selected?.revisionId ?? revisionId))
         .firstOrNull;
+    final reworkPending = selected?.state == 'rework_pending';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -808,8 +821,27 @@ class _WorkshopShellState extends State<WorkshopShell> {
             '${article?.role.toUpperCase() ?? 'Unknown device type'} · ${article?.code ?? ''} · Revision ${article?.revision ?? ''}',
           ),
           CopyableText(label: 'Status', value: deviceStatus(selected)),
+          gap(8),
+          if (c!.installedFirmware case final installed?
+              when installed.deviceId == selected.id &&
+                  installed.hardware == selected.hardwareUid)
+            CopyableText(
+              label: 'Firmware verified over USB',
+              value:
+                  '${installed.version ?? 'Build'} · ${installed.source.substring(0, 8)}',
+            )
+          else
+            CopyableText(
+              label: 'Last recorded firmware',
+              value: selected.recordedFirmware ?? 'No version recorded',
+            ),
           gap(20),
-          if (c!.provisioningAvailable)
+          if (reworkPending)
+            notice(
+              'This CORE is held for rework. Claim and setup delivery are paused.',
+              warning: true,
+            )
+          else if (c!.provisioningAvailable)
             ProvisioningPanel(
               key: ValueKey(selected.id),
               controller: c!,
@@ -900,7 +932,7 @@ class _WorkshopShellState extends State<WorkshopShell> {
               ),
             ],
           ],
-          if (c!.gateway is FactoryGateway && article != null)
+          if (!reworkPending && c!.gateway is FactoryGateway && article != null)
             FactoryPanel(
               key: ValueKey(
                 'factory-${selected.id}-${selected.state}-${selected.ownerId}-${article.role}',
@@ -908,6 +940,50 @@ class _WorkshopShellState extends State<WorkshopShell> {
               workshop: c!,
               device: selected,
               article: article,
+            ),
+          if (article != null &&
+              (c!.canReviewDevelopmentCore(selected, article) ||
+                  c!.canReworkDevelopmentCore(selected, article)))
+            Card(
+              child: ExpansionTile(
+                key: ValueKey('danger-zone-${selected.id}'),
+                title: const Text('Danger Zone'),
+                textColor: Theme.of(context).colorScheme.error,
+                collapsedTextColor: Theme.of(context).colorScheme.error,
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                children: [
+                  if (c!.canReviewDevelopmentCore(selected, article)) ...[
+                    const Text(
+                      'Review the factory identity and setup storage before reworking this development CORE. The guided review is read-only.',
+                    ),
+                    gap(12),
+                    OutlinedButton(
+                      onPressed: c!.busy
+                          ? null
+                          : () async {
+                              final opened = await c!.openDevelopmentCoreReview(
+                                selected,
+                                article,
+                              );
+                              if (!mounted || !opened) return;
+                              setState(() {
+                                reworkReviewDeviceId = selected.id;
+                                page = 'Test bench';
+                              });
+                            },
+                      child: const Text('Review rework…'),
+                    ),
+                  ],
+                  if (c!.canReworkDevelopmentCore(selected, article))
+                    CoreReworkPanel(
+                      key: ValueKey('core-rework-${selected.id}'),
+                      workshop: c!,
+                      device: selected,
+                      article: article,
+                    ),
+                ],
+              ),
             ),
         ],
       ],

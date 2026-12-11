@@ -632,7 +632,16 @@ void main() {
 
   test('firmware-update proof uses the pinned adapter and rejects changed bindings', () async {
     final inspection = BenchDefinition.fromSnapshot(
-      await rootBundle.loadString(BenchDefinition.inspectionAsset),
+      await rootBundle.loadString(BenchDefinition.inspectionV2Asset),
+    );
+    final hostGuide = jsonDecode(
+      await rootBundle.loadString(
+        'assets/bench/firmware-host-regression.v12.json',
+      ),
+    ) as Json;
+    expect(
+      inspection.runnerFiles['tools/provision_platform.py'],
+      hostGuide['runner_pins']['tools/provision_platform.py'],
     );
     final root = await Directory.systemTemp.createTemp(
       'update-proof-contract-',
@@ -693,6 +702,21 @@ void main() {
     expect(
       await runner.proveUpdateIdentity(fixtures.actor, selection, inspection),
       valid,
+    );
+    expect(
+      await runner.proveUpdateIdentity(fixtures.actor, {
+        ...selection,
+        'source': null,
+        'challenge': valid['challenge'],
+      }, inspection),
+      valid,
+    );
+    await expectLater(
+      runner.proveUpdateIdentity(fixtures.actor, {
+        ...selection,
+        'challenge': '99' * 32,
+      }, inspection),
+      throwsA(isA<ProvisioningFailure>()),
     );
     for (final change in [
       {'state': 'fault'},

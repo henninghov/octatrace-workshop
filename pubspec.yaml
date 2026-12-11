@@ -38,6 +38,7 @@ flutter:
     - assets/bench/provisioned-identity.v1.json
     - assets/bench/provisioned-identity.v2.json
     - assets/bench/credential-inspection.v1.json
+    - assets/bench/credential-inspection.v2.json
     - assets/bench/credential-readiness.v1.json
     - assets/bench/credential-readiness.v2.json
     - assets/bench/startup-diagnostics.v1.json
@@ -48,12 +49,16 @@ flutter:
     - assets/bench/c83-rtc2-observation.v2.json
     - assets/bench/c852-authority-inspection.v1.json
     - assets/bench/c8851-core-setup-readback.v1.json
+    - assets/bench/c8851-core-setup-readback.v2.json
     - assets/bench/c883-factory-authority-inspection.v1.json
     - assets/bench/c862-report-inspection.v1.json
     - assets/bench/c865-peer-inspection.v1.json
     - assets/bench/c865-peer-inspection.v2.json
     - assets/bench/c865-peer-inspection.v3.json
     - assets/bench/c865-peer-inspection.v4.json
+    - assets/bench/c865-peer-inspection.v5.json
+    - assets/bench/c865-peer-inspection.v6.json
+    - assets/bench/c865-peer-inspection.v7.json
     - assets/bench/c853-authority-preparation.v1.json
     - assets/bench/c83-permanent-peer-handshake.v1.json
     - assets/bench/c884-link-core-discovery.v3.txt
@@ -88,6 +93,9 @@ flutter:
     - assets/bench/claimed-firmware-update.v13.json
     - assets/bench/claimed-firmware-update.v14.json
     - assets/bench/claimed-firmware-update.v15.json
+    - assets/bench/claimed-firmware-update.v16.json
+    - assets/bench/claimed-firmware-update.v17.json
+    - assets/bench/claimed-firmware-update.v18.json
     - assets/bench/claimed-link-firmware-update.v1.json
     - assets/bench/claimed-link-firmware-update.v2.json
     - assets/bench/claimed-link-firmware-update.v3.json

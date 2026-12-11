@@ -36,9 +36,13 @@ final class BenchDefinition {
   static const authorityAsset =
       'assets/bench/c852-authority-inspection.v1.json';
   static const coreSetupReadbackAsset =
+      'assets/bench/c8851-core-setup-readback.v2.json';
+  static const legacyCoreSetupReadbackAsset =
       'assets/bench/c8851-core-setup-readback.v1.json';
   static const coreSetupReadbackKey = 'c8851-core-setup-readback-device';
   static const coreSetupReadbackDigest =
+      'd054396e6631fc7277f80171606aa2603d8f96a6109531033ac734a034edfa92';
+  static const legacyCoreSetupReadbackDigest =
       '210567a46bafc88b4597c155241c03badc82171e4c8475e7e37e617b7fb6474b';
   static const factoryAuthorityAsset =
       'assets/bench/c883-factory-authority-inspection.v1.json';
@@ -69,6 +73,14 @@ final class BenchDefinition {
       'assets/bench/c865-peer-inspection.v4.json';
   static const c885LinkUpdateDigest =
       'f0b33a5dfed39cea374c995a6df95d3481a6382dc08ad44a32ed2dabbcb06bbc';
+  static const coreReworkUpdateAsset =
+      'assets/bench/c865-peer-inspection.v5.json';
+  static const coreReworkUpdateDigest =
+      'af7e92876bcbe3fc4edaaf4425cc6febacb9f31710844e5b690f8e68fe06cb07';
+  static const d002ReviewUpdateAsset =
+      'assets/bench/c865-peer-inspection.v7.json';
+  static const d002ReviewUpdateDigest =
+      'c48d7e4ab86872ddb739c0a31066e86547ce8235f7d2e255196dc9bc49364771';
   static const authorityKey = 'c852-authority-inspection-device';
   static const authorityDigest =
       'dbf267bcc97f61a4bbf6734fc9dd1c888162fbdd5c304d7d44f468e7678074fa';
@@ -85,6 +97,7 @@ final class BenchDefinition {
   static const cryptoReentryDigest =
       'e14d4d3aaa7310d5ac9da100e76f91a1a61309a531b3043f81d4c7d625b2f889';
   static const inspectionAsset = 'assets/bench/credential-inspection.v1.json';
+  static const inspectionV2Asset = 'assets/bench/credential-inspection.v2.json';
   static const readinessAsset = 'assets/bench/credential-readiness.v2.json';
   static const legacyReadinessAsset =
       'assets/bench/credential-readiness.v1.json';
@@ -101,6 +114,8 @@ final class BenchDefinition {
       '770caed1b53288ac327900b50930e3555ed0a3d9068e2e2b61ab3441e3a9da1b';
   static const inspectionDigest =
       'f49a91ec168090155f258c3a04636580cfa5f3fc7fbeb9f90949f203c92f48b4';
+  static const inspectionV2Digest =
+      'b128b5f3d21922a1522dcc01ae4403da3d1456da3248bf55e07bce583f5da94f';
 
   static const readinessDigest =
       'd74c1e354ebdde8789c1c20edb2f5b9b3c10e18747bd2020e1b1625c6b326eff';
@@ -132,13 +147,15 @@ final class BenchDefinition {
         snapshotDigest != pairedDigest &&
         snapshotDigest != recoveryDigest &&
         snapshotDigest != authorityDigest &&
-        snapshotDigest != coreSetupReadbackDigest &&
+        !observesCoreSetup &&
         snapshotDigest != factoryAuthorityDigest &&
         snapshotDigest != reportDigest &&
         snapshotDigest != peerInspectionDigest &&
         snapshotDigest != peerStartupDigest &&
         snapshotDigest != c884LinkUpdateDigest &&
         snapshotDigest != c885LinkUpdateDigest &&
+        snapshotDigest != coreReworkUpdateDigest &&
+        snapshotDigest != d002ReviewUpdateDigest &&
         snapshotDigest != authorityPreparationDigest &&
         snapshotDigest != rtc2Digest &&
         snapshotDigest != legacyRtc2Digest &&
@@ -146,6 +163,7 @@ final class BenchDefinition {
         snapshotDigest != digest &&
         snapshotDigest != legacyDigest &&
         snapshotDigest != inspectionDigest &&
+        snapshotDigest != inspectionV2Digest &&
         snapshotDigest != readinessDigest &&
         snapshotDigest != deliveryDigest &&
         snapshotDigest != installationDigest &&
@@ -164,11 +182,15 @@ final class BenchDefinition {
 
   final String snapshot;
   final String snapshotDigest;
-  bool get observesCoreSetup => snapshotDigest == coreSetupReadbackDigest;
+  bool get observesCoreSetup =>
+      snapshotDigest == coreSetupReadbackDigest ||
+      snapshotDigest == legacyCoreSetupReadbackDigest;
   bool get observesAuthorityStartup =>
       snapshotDigest == peerStartupDigest ||
       snapshotDigest == c884LinkUpdateDigest ||
-      snapshotDigest == c885LinkUpdateDigest;
+      snapshotDigest == c885LinkUpdateDigest ||
+      snapshotDigest == coreReworkUpdateDigest ||
+      snapshotDigest == d002ReviewUpdateDigest;
   bool get checksCredentialAfterRestart {
     final data = guide;
     return {

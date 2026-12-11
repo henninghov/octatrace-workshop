@@ -40,34 +40,39 @@ void main() {
         );
       }
       if (const bool.fromEnvironment('VERIFY_C885_SETUP_BUNDLES')) {
-        expect(bench.coreSetupReadbackDefinition?.observesCoreSetup, isTrue);
-        final link = ArticleRevision.fromJson({
+        expect(
+          bench.coreSetupReadbackDefinition?.snapshotDigest,
+          BenchDefinition.coreSetupReadbackDigest,
+        );
+      }
+      expect(controller.useFirmwareCatalogue, isTrue);
+      for (final role in ['Link', 'Core']) {
+        final article = ArticleRevision.fromJson({
           'id': 'revision',
           'article_id': 'article',
-          'code': 'LINK',
-          'name': 'LINK',
-          'role': 'Link',
+          'code': role.toUpperCase(),
+          'name': role,
+          'role': role,
           'revision': 1,
           'case_version': '1',
           'parts': [],
         });
         final device = DeviceRecord.fromJson({
-          'id': 'synthetic-link',
+          'id': 'synthetic-device',
           'serial': 'D000000000001',
-          'article_revision_id': link.id,
+          'article_revision_id': article.id,
           'provisioning_state': 'provisioned',
         });
         final update = controller.claimedUpdateFactory!(
           'test-account',
           device,
-          link,
+          article,
           () => true,
         );
-        expect(update.guide['revision'], 5);
-        expect(
-          update.guide['after_source'],
-          bench.coreSetupReadbackDefinition!.builds.single.source,
-        );
+        expect(update.usesCatalogue, isTrue);
+        expect(update.guide['revision'], 1);
+        expect(update.guide.containsKey('after_source'), isFalse);
+        expect(update.guide.containsKey('after_artifact'), isFalse);
       }
       await tester.runAsync(() async {
         controller.dispose();

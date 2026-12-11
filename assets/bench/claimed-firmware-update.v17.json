@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "key": "c82-claimed-core-test-image-update",
+  "revision": 17,
+  "title": "Update the claimed CORE test firmware",
+  "scope": "Supervised application update from the original signed-reset image on D002.",
+  "preconditions": [
+    "The operator is authorized, the registry record is claimed and provisioned, and the verified original public key is available.",
+    "Only the selected CORE is connected. The old application is running and supports the reviewed P1 proof.",
+    "The new role-specific application image is qualified, guarded and locally available. Retain local evidence before installing.",
+    "The operator authorizes the exact application update. Preserve the epoch, peer, report, credential and authority regions for signed review in normal USB mode."
+  ],
+  "before_source": "198d2761278d11196e004e1335f207323c168fcc7c162be12695964d3bca467f",
+  "after_source": "012ef4454d58fed8525e9dfe0d48ce6f6bef3f34ad063bbb57e7abe916c13520",
+  "proof_runner_sha256": "ee9e0ce34d7dea32bc961140917075f0000a87aae09e4e408790c4f2060982ba",
+  "owner_dependency_guide_sha256": "b7a93fbae3618d31d198f7d7cc562590eca08ea06831229b4822686f433b2410",
+  "after_artifact": "e0a92b493e0109eb3e092d14a990b6013da5d1081da9b056edb14628621332e2",
+  "steps": [
+    {
+      "number": 1,
+      "actor": "tester",
+      "action": "Select the claimed CORE and confirm only it is connected.",
+      "expected": "Registry identity, role, current application target and expected builds match."
+    },
+    {
+      "number": 2,
+      "actor": "runner",
+      "action": "Save the attempt and verify a fresh identity proof using the existing server-verified public key.",
+      "expected": "The old firmware, identity, key and current boot match; a durable attempt is retained."
+    },
+    {
+      "number": 3,
+      "actor": "tester",
+      "action": "Enter Heltec USB bootloader, refresh and explicitly confirm the identified device and image.",
+      "expected": "The selected hardware matches the preflight and the operator reviews the application update."
+    },
+    {
+      "number": 4,
+      "actor": "runner",
+      "action": "Save the write intent, validate the image and install through the guarded firmware owner.",
+      "expected": "Only the qualified CORE application image is written; failure or interruption remains unresolved without automatic retry."
+    },
+    {
+      "number": 5,
+      "actor": "runner",
+      "action": "Verify a fresh identity proof after boot and compare the registry ownership.",
+      "expected": "The same identity and public key return with the new source and a different boot; ownership remains unchanged."
+    },
+    {
+      "number": 6,
+      "actor": "tester",
+      "action": "Review and retain the private update report.",
+      "expected": "The completed or incomplete attempt, proofs and installation evidence are retained locally."
+    }
+  ],
+  "limits": "This update preserves the original factory identity and storage. The separate signed reset requires a fresh review and authorization."
+}

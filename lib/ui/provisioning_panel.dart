@@ -148,7 +148,9 @@ class _ProvisioningPanelState extends State<ProvisioningPanel> {
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: c.busy ? null : c.discoverUsb,
+          onPressed: c.busy
+              ? null
+              : () => c.discoverUsb(device: device, article: widget.article),
           icon: const Icon(Icons.refresh, size: 18),
           label: const Text('Refresh USB and firmware'),
         ),

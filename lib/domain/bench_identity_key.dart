@@ -6,8 +6,16 @@ final class IdentityKeyLookup {
   const IdentityKeyLookup(this.gateway);
   final WorkshopGateway gateway;
 
-  Future<String> find(DeviceRecord device, ArticleRevision article) async =>
-      provisionedKey(await gateway.load(), device, article);
+  Future<String> find(
+    DeviceRecord device,
+    ArticleRevision article, {
+    bool reworkPending = false,
+  }) async => provisionedKey(
+    await gateway.load(),
+    device,
+    article,
+    reworkPending: reworkPending,
+  );
 }
 
 /// Recover the provisioned key only from the operator-authorized registry's
@@ -15,13 +23,15 @@ final class IdentityKeyLookup {
 String provisionedKey(
   Registry registry,
   DeviceRecord device,
-  ArticleRevision article,
-) {
+  ArticleRevision article, {
+  bool reworkPending = false,
+}) {
   final current = registry.devices
       .where((value) => value.id == device.id)
       .toList();
   if (current.length != 1 ||
-      current.single.state != 'provisioned' ||
+      current.single.state !=
+          (reworkPending ? 'rework_pending' : 'provisioned') ||
       current.single.serial != device.serial ||
       current.single.revisionId != article.id ||
       current.single.hardwareUid != device.hardwareUid ||

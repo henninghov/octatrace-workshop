@@ -1,0 +1,178 @@
+{
+  "format": 1,
+  "key": "c865-peer-inspection-device",
+  "revision": 5,
+  "title": "Verify the CORE reset firmware",
+  "purpose": "Verify the exact guarded CORE update and signed read-only identity after restart. Retain the original D002 review for comparison.",
+  "checkpoint": "C8.6.5",
+  "runner": {
+    "id": "p1.authority-startup",
+    "owner": "octatrace-firmware",
+    "source_sha256": "252b49a69d2cdcb95d74520c4149a4ba3126f81589b0bf2054eada0c02a29c77",
+    "transport_sha256": "7ca5b24e2b894a73b892602e7a48009606d766bc049f57dd6c58aaeea915662c",
+    "discovery_sha256": "18dbfa8fa1255d514d1733100a5254331de70fa6049a873c5beaa37b22469615",
+    "usb_lock_sha256": "49a1cc1f1666c84bbc36914ebde2798b2aabf981e633836baf43cc22d5ea8fd1",
+    "control_lock_sha256": "75c05d84b6a52177271902cc916f1a5e594f950218d88d66bd62f825f5b1642c",
+    "additional_files": {
+      "authority-layout.lock.json": "324a7d12dc2650154d34aea85372a96a0017d137e2b9a2b68c7bb86e6b549b5e",
+      "authority-storage.lock.json": "50491889bc972202950aae52bcc05860770f780093be7ba51c70b9e1fc7403ff",
+      "client-storage.lock.json": "b57a8999c8dbfa99e7239a8bd59a1eaefbaa4aa28bfd0355726c121f43b1564b",
+      "contracts/authority-inspection/v1.json": "357f38ba7a2e5189a392e05397a3df282ce999a0b24d5cb6daeafacb3ec4282a",
+      "contracts/authority-layout/policy.py": "71961b9936da6b67da7c6a650feeea7a90dbd3b7c66f4e9d9d9340178767d8f1",
+      "contracts/credential-inspection/contract.json": "0d05102bf687a659eb65b4cfdb9a364678603fc7eb6921583af06b7710ffe3bf",
+      "contracts/credential-inspection/policy.py": "8ca1f3ca603d418263aa548207ca152d65860a39b2d4f6373c81b835d0860950",
+      "contracts/credential-inspection/response.schema.json": "4944740227662b1e86a2d0b0ce2788ecdfefb8c9dcb24ec484a619509a5c7cf3",
+      "contracts/credential-inspection/vectors.json": "40a3a1f14351c7e86fa1aff62e4480b49b15aa4ed4b4f3e7a034cba8e7078c90",
+      "contracts/credential-layout/policy.py": "c85a2546098c1d487f0b91f2f5ed3bb5f446a78dc3ca680059159551e4947635",
+      "contracts/credential-readiness/contract.json": "861fa572377335e9eba102656493e0c333ead748589f9bc794cc46f4734f5398",
+      "contracts/credential-readiness/policy.py": "0f0f5abc1d08a27c2a7a98150ccaeae11160dcdfd4b01629883c66b83b9dd01a",
+      "contracts/credential-readiness/response.schema.json": "696a265bd28508c661922808c703fcd653a9944164ec210d7c42ab33af214756",
+      "contracts/credential-readiness/vectors.json": "a4e342c15c1052015615f7006b931d873f3bf98bd212a3006403bf9101c45d29",
+      "contracts/peer-inspection/response.schema.json": "75df0bccaccb75f0250edd0b125e293b194ffd5cad613b714ec9498c5ede1192",
+      "contracts/peer-inspection/v1.json": "53ca43853451ccc3579728ca999dc0a47c6e35acf4e63d4048f5887c72ee498f",
+      "contracts/report-inspection/response.schema.json": "358a0a90215afb29f78ad4c33003a5eee1563e67776efc0c2dcb2656f78c6057",
+      "contracts/report-inspection/v1.json": "40513386fd88d31f41cabc9c2295ed1e48709fc757225fa1a5d359c24c505b15",
+      "contracts/report-layout/contract.json": "909deb624d94782d6d0093cfddb9576de8e1cfcb9b633b5c1e04026534389f04",
+      "contracts/report-layout/manifest.schema.json": "8e47b2e0b770223ec106c6c62f858b5c5e7e853641fbbf83fa293712bfa82aea",
+      "contracts/report-layout/policy.py": "400e59486bf01265b5f6a18c886fd0f3e19385cd046c2dbecb3bfc629ceecb54",
+      "contracts/usb-bench/contract.json": "acb95dd3608ff11d55bd67c5b307d9fd55f06e32f1f04abad525ab8507d84dc1",
+      "contracts/usb-bench/response.schema.json": "88790c0b752faa9921dc05b120502dff3c750976bca906d07954e17ed6620ddc",
+      "contracts/usb-bench/vectors.json": "ad4c49a23500c9bd4bf4ed3687b6522dd7be6cc1c91149a214692776dd53dc8a",
+      "credential-inspection.lock.json": "b843d64dcd323b144d481ec15909eecdd4a556e01531e343e8da5079f5dfd79c",
+      "credential-layout.lock.json": "20d90cd13aa61a10b2c9f49dc5fa0d009814a98a44c5d68d087a35f38bc4c7d3",
+      "credential-readiness.lock.json": "a0e002a5e3d90af704dd055cf85b6df0592321ee8b733807baf12a9c64a28074",
+      "peer-inspection.lock.json": "8289f2d09e0980bd13b3eac8e26f9abde416f0d348b87980fc2b8bd338b7f86f",
+      "report-inspection.lock.json": "6446a30259fa5325e939165fc62cb3e4831ecb330587a4bba2196e5dcd423048",
+      "report-layout.lock.json": "c4bc5a85965ae60a07a3e01104717e20896d90b24a26130a25d47540e35eba73",
+      "tools/authority_inspection.py": "2877169653cfa528a655df5bc4548d85b6c7010732655fd732833885bf8420bc",
+      "tools/authority_layout_manifest.py": "4019185cea563cc092f8aa5f9e831aacbb69b8f21f8a2932ad6f7a326d018eab",
+      "tools/client_storage_manifest.py": "4349bcb283b8f9ec7b4f25ddca1b0da82c9e373c51517b2aa31cf5007b89defe",
+      "tools/control_storage_manifest.py": "ee8064907cfc42bb13f334abe1a7360d63d06b08be81a6e56334f1dab0eb3fe2",
+      "tools/credential_inspection.py": "e760705d2659541cf348f788b8ba5578bb38731d2a0ff45c9027f7e532fe29e0",
+      "tools/credential_layout_manifest.py": "f0e7026373e9b8da62a16885bec99f27a95334109331c0d4c7da41e513f01afc",
+      "tools/credential_readiness.py": "31cd841e1e2a2b22a37b66a8e7177632a1bdbc543fcca0e7d37a3e1b186f396a",
+      "tools/linker/credential_reservation.ld": "632eae7afadb681dd5e6536e66c290791837a2eaad2cd5d9c2cee94e07853201",
+      "tools/linker/peer_reservation.ld": "e1f990283323970b4ef1f7c142a63fb05b2c39f39878221512a7824b738112e7",
+      "tools/linker/report_reservation.ld": "70fe0f71ba20054518aef44581446747fc2485a7cd411fdd2a0c7eb464e1bac1",
+      "tools/peer_inspection.py": "9657b2317f24932b4cb47c224aac48ba3bcb281ce94e277fc5df9c24eef18400",
+      "tools/peer_inspection_contract.py": "3b4b85ac0ef4e1eb52c17cbf7b8b90bd36b198de2e88569e764ef27a8e0ca21e",
+      "tools/peer_layout_manifest.py": "42155ce43b5b4f223c6e0fd77ed7c3f2255327342c541d283fb2ffdd935dbfaa",
+      "tools/report_layout_manifest.py": "eddf20a9f5949e00e122df99a0c394c62bf62e4c2a4000ea212efaf0d0869c94",
+      "tools/rtc2_observe.py": "e232df727a36e75b750203525a93362d8b48b2119e1141640af403b9e63c655e",
+      "tools/startup_diagnostics.py": "93c3bbdf3564de7866cece952345c124aa9d6f11902429220a13ff922f0e3962",
+      "tools/validate_image.py": "46dff930a192f8ee828b206578a238d03f27cf529561cdadd8dd9706251e8a0c",
+      "tools/verify_authority_layout.py": "6158b04d6278b5785d289f6a2e6eddf3054a58528a818a106d52444a0db42bdb",
+      "tools/verify_authority_storage.py": "8d5347e5cc6daf59f21e5b002b44fbf7c5d5c5570b103fa94d5f30f060c776ef",
+      "tools/verify_credential_inspection.py": "565622170a5168a0fa44c68ec2193be88e3969058fd3a320629257148a5f1b4a",
+      "tools/verify_credential_layout.py": "6fc237c30fda57b4461935b6e580da8e344d7d6e509666bf1172dc9b4145712f",
+      "tools/verify_credential_readiness.py": "f3d21f7e12dd9569c98a21b50c313aaf01f2bfc84bb6410cb4a8f59c68e6cdab",
+      "tools/verify_device_authority.py": "6ae6200f45c6e8ca9668ab0fe32bf905890f7f264bfd6fce98bd6426a4ee1810",
+      "tools/verify_device_credential.py": "c49836c88bd60e8b96c6d090db361b22bf9a8df8b4d75c2e2ef6ef7cdf1e4136",
+      "tools/verify_report_inspection.py": "fe04166c960474e634f00f654a426cacc601e6962439acadb2b3b1f5cec48aa4",
+      "tools/verify_report_layout.py": "7d14acf2c790140702c2e765754f1b4142c8c0bf56584d2d16240f5bf5799dfd",
+      "usb-bench.lock.json": "dbc70680b66b5934da4068d57a8b6f18d5ee30b05e27ad2bd3d98f8fd6e195e6",
+      "authority-startup.lock.json": "24398fcd8eb0ce299e5be6ebd3764abaae6518c83e0f6dcefd04c1ff6c395a32",
+      "contracts/authority-startup/v1.json": "6bc5e44f333383e8d820975421e7402fa4521138427ebb6a77e824f8093ed996",
+      "contracts/authority-startup/response.schema.json": "ac2ee5e77f553093fbd4bd953941cf96ad499b8b849334e22fe5436e2e389637",
+      "tools/authority_startup.py": "39e7e1d79542c9e568c55cde295ac8902fa4b122312b3191480066a2c2df8250",
+      "tools/authority_startup_contract.py": "1be21dec3b471ab1dd5647e55e139f142e304e1680500257495dba91b8101cf0"
+    }
+  },
+  "capabilities": [
+    "usb.p1.identity-proof",
+    "usb.p1.peer-inspection.v1",
+    "usb.p1.authority-startup.v1"
+  ],
+  "builds": [
+    {
+      "role": "Core",
+      "version": "0.4.2",
+      "source": "198d2761278d11196e004e1335f207323c168fcc7c162be12695964d3bca467f",
+      "artifact": "d799a36d1cf463b576d91e2dda1a5373a75a8f16ebd51df020ae9b51a38b8711"
+    }
+  ],
+  "prerequisites": [
+    "Select the claimed CORE and its verified original identity key.",
+    "Only after separate authorization, install the exact qualified firmware for the selected role using the supervised update procedure. Connect the selected board by USB in application mode and disconnect Bluetooth.",
+    "Have the prior peer-storage export for the same role and board. Use a separate private evidence folder for each role."
+  ],
+  "steps": [
+    {
+      "number": 1,
+      "actor": "tester",
+      "evaluation": "observation",
+      "action": "Select the device and exact compatible firmware build.",
+      "expected": "Record its registry identity, role, source and artifact.",
+      "evidence": [
+        "Record its registry identity, role, source and artifact."
+      ]
+    },
+    {
+      "number": 2,
+      "actor": "runner",
+      "evaluation": "automatic",
+      "action": "Save the started attempt locally.",
+      "expected": "The selected guide, runner, Workshop and firmware bindings are durable before USB.",
+      "evidence": [
+        "The selected guide, runner, Workshop and firmware bindings are durable before USB."
+      ]
+    },
+    {
+      "number": 3,
+      "actor": "tester",
+      "evaluation": "observation",
+      "action": "Disconnect the phone and power-cycle the selected board. Connect it by USB in application mode and confirm the connection.",
+      "expected": "The worker started locally on a fresh boot, without a Bluetooth session.",
+      "evidence": [
+        "Tester observes the power cycle and confirms the USB connection."
+      ]
+    },
+    {
+      "number": 4,
+      "actor": "runner",
+      "evaluation": "automatic",
+      "action": "Read the startup outcome and compare two full peer-storage digests.",
+      "expected": "The peer region is Unknown. Peer verification reports Fault or Pending, and the journal exposes no ownership or policy. Minimum free worker stack is at least 2,048 bytes.",
+      "evidence": [
+        "Exact build and device, signed before/after proofs, startup outcome and stack reserve, two read requests, matching SHA-256."
+      ]
+    },
+    {
+      "number": 5,
+      "actor": "tester",
+      "evaluation": "observation",
+      "action": "Compare the new SHA-256 with the earlier peer inspection export for this exact board. Confirm only if the digest matches.",
+      "expected": "The new digest equals the earlier physical export and the region remains Unknown. Stop the attempt if the digest differs.",
+      "evidence": [
+        "Tester comparison with the prior private peer inspection export."
+      ]
+    },
+    {
+      "number": 6,
+      "actor": "runner",
+      "evaluation": "automatic",
+      "action": "Save and reopen the report.",
+      "expected": "The exact attempt and evidence survive reopening.",
+      "evidence": [
+        "The exact attempt and evidence survive reopening."
+      ]
+    },
+    {
+      "number": 7,
+      "actor": "tester",
+      "evaluation": "observation",
+      "action": "Export the reopened report.",
+      "expected": "Record the export outcome and retain the private local attempt.",
+      "evidence": [
+        "Record the export outcome and retain the private local attempt."
+      ]
+    }
+  ],
+  "rules": {
+    "pass": "The automatic check withholds authority, meets the stack reserve and matches both new reads. The tester confirms equality with the earlier export for the same board.",
+    "fail": "A changed digest, accepted authority, insufficient stack, or an inconsistent boot or identity fails the check.",
+    "blocked": "Missing verified identity, exact qualified build or unambiguous USB target blocks the attempt.",
+    "incomplete": "Timeout, lost response, cancellation, logout or interruption remains explicit; retain partial evidence and link any retry.",
+    "limits": "Read-only observation of the current Unknown peer region. Positive ownership restoration requires a separate known, committed fixture."
+  }
+}

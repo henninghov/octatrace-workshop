@@ -9,8 +9,9 @@ import '../domain/workshop_controller.dart';
 import 'firmware_checks_panel.dart';
 
 class BenchPanel extends StatefulWidget {
-  const BenchPanel({super.key, required this.controller});
+  const BenchPanel({super.key, required this.controller, this.initialDeviceId});
   final WorkshopController controller;
+  final String? initialDeviceId;
   @override
   State<BenchPanel> createState() => _BenchPanelState();
 }
@@ -34,7 +35,8 @@ class _BenchPanelState extends State<BenchPanel> {
     'Verify the iPhone and LINK signing keys · revision 1':
         'assets/bench/c843-phone-link-proof.v1.txt',
   };
-  String? deviceId, exported;
+  late String? deviceId = widget.initialDeviceId;
+  String? exported;
   String startupCheck = 'all';
   bool unreadable = false;
   bool restartConfirmed = false;

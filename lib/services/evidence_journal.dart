@@ -288,6 +288,7 @@ final class EvidenceJournal
             'before_source',
             'after_source',
             'after_artifact',
+            'after_version',
             'guide_snapshot',
             'guide_sha256',
             'proof_runner_sha256',
@@ -300,14 +301,28 @@ final class EvidenceJournal
                   jsonEncode(record['before_proof'])) ||
           (previous.containsKey('installation') &&
               jsonEncode(previous['installation']) !=
-                  jsonEncode(record['installation']))) {
+                  jsonEncode(record['installation'])) ||
+          (previous.containsKey('registry_challenge') &&
+              previous['registry_challenge'] != record['registry_challenge']) ||
+          (previous.containsKey('after_proof') &&
+              jsonEncode(previous['after_proof']) !=
+                  jsonEncode(record['after_proof']))) {
         throw const FormatException('Update history or binding changed');
       }
       const transitions = {
         'preflight': {'awaiting_bootloader', 'preflight_failed'},
         'awaiting_bootloader': {'write_started', 'cancelled_before_write'},
         'write_started': {'awaiting_postflight', 'interrupted_after_write'},
-        'awaiting_postflight': {'verified', 'interrupted_after_write'},
+        'awaiting_postflight': {
+          'verified',
+          'interrupted_after_write',
+          'awaiting_registry',
+        },
+        'interrupted_after_write': {
+          'reviewed_after_write',
+          'awaiting_registry',
+        },
+        'awaiting_registry': {'verified'},
       };
       if (!(transitions[previous['phase']]?.contains(record['phase']) ??
           false)) {
@@ -339,6 +354,7 @@ final class EvidenceJournal
       'verified',
       'cancelled_before_write',
       'preflight_failed',
+      'reviewed_after_write',
     }.contains(record['phase'])) {
       throw const FormatException('Interrupted update requires review');
     }
@@ -357,6 +373,28 @@ final class EvidenceJournal
       'account': record['account'],
       'hardware': record['hardware'],
     };
+    if (record['phase'] == 'reviewed_after_write' ||
+        record['registry_challenge'] != null && record['phase'] == 'verified') {
+      // Only one review may check and release an exclusive reservation at a time.
+      final guard = await File('${lock.path}.review')
+          .open(mode: FileMode.append);
+      try {
+        await guard.lock(FileLock.blockingExclusive);
+        if (!await flushUpdateIntent()) {
+          throw const FileSystemException(
+            'Cannot flush the signed update review',
+          );
+        }
+        await _releaseMatchingLock(lock, expected);
+      } finally {
+        await guard.close();
+      }
+      return;
+    }
+    await _releaseMatchingLock(lock, expected);
+  }
+
+  Future<void> _releaseMatchingLock(File lock, Json expected) async {
     if (!await lock.exists() ||
         await lock.readAsString() != jsonEncode(expected)) {
       throw const FormatException('Update lock changed');

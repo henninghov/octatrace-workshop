@@ -3,6 +3,7 @@ import 'package:supabase/supabase.dart';
 import '../domain/registry.dart';
 import '../domain/factory_enrollment.dart';
 import '../domain/provisioning.dart';
+import '../domain/claimed_update.dart';
 import 'memory_pkce.dart';
 
 /// The desktop has only a publishable key. Authorization stays in checked RPCs.
@@ -11,7 +12,9 @@ final class SupabaseGateway
         WorkshopGateway,
         ProvisioningGateway,
         FactoryGateway,
-        FactoryStorageGateway {
+        FactoryStorageGateway,
+        FactoryCoreReworkGateway,
+        FirmwareUpdateRegistry {
   factory SupabaseGateway(String url, String key) {
     final pkce = MemoryPkce();
     return SupabaseGateway.withClient(
@@ -165,6 +168,53 @@ final class SupabaseGateway
     required String requestId,
     required String deviceId,
     required Json report,
+  }) => _confirmUsbProof(requestId, deviceId, report);
+
+  @override
+  Future<String> beginFirmwareUpdate(
+    Json update,
+    FirmwareBuild image,
+    Json before,
+  ) async {
+    final challenge = await benchRpc(
+      update['account'] as String,
+      'workshop_begin_firmware_update',
+      {
+        'p_request_id': update['id'],
+        'p_device_id': update['device_id'],
+        'p_hardware': update['hardware'],
+        'p_before_source': before['build'],
+        'p_before_boot': before['boot'],
+        'p_before_challenge': before['challenge'],
+        'p_source': image.source,
+        'p_artifact': image.artifact,
+        'p_version': image.version,
+      },
+    );
+    if (challenge is! String || !hexId(challenge, 64)) {
+      throw const ProvisioningFailure(
+        'Registry update challenge is unavailable.',
+      );
+    }
+    return challenge;
+  }
+
+  @override
+  Future<void> confirmFirmwareUpdate(Json update) async {
+    if (accountId != update['account']) throw SessionExpired();
+    await _confirmUsbProof(
+      update['id'] as String,
+      update['device_id'] as String,
+      {'before': update['before_proof'], 'after': update['after_proof']},
+      firmwareUpdate: true,
+    );
+  }
+
+  Future<void> _confirmUsbProof(
+    String requestId,
+    String deviceId,
+    Json report, {
+    bool firmwareUpdate = false,
   }) async {
     final session = _client.auth.currentSession;
     if (session == null) throw SessionExpired();
@@ -174,6 +224,7 @@ final class SupabaseGateway
             'workshop-provisioning',
             headers: {'Authorization': 'Bearer ${session.accessToken}'},
             body: {
+              if (firmwareUpdate) 'action': 'firmware_update',
               'request_id': requestId,
               'before': report['before'],
               'after': report['after'],
@@ -262,6 +313,9 @@ final class SupabaseGateway
       throw const FactoryFailure();
     }
   }
+
+  @override
+  Future<Json> coreReworkRequest(Json request) => _factory(request);
 
   @override
   Future<String> releaseFirstSetup(
