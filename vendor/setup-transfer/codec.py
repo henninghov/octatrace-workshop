@@ -21,9 +21,9 @@ KINDS = {'factory_credential': (1, 271), 'ownership_receipt': (2, 270),
          'installation_report': (7, 384), 'phone_custody': (8, 32),
          'authority_release': (9, 317), 'authority_attempt_challenge': (10, 158),
          'authority_attempt_proof': (11, 64), 'core_enrollment': (12, 280),
-         'authority_ordered_release': (13, 325)}
+         'authority_ordered_release': (13, 325), 'enrolled_phone_key': (14, 65)}
 INSTALL_KINDS = ('authority_release', 'authority_attempt_challenge', 'authority_attempt_proof',
-                 'core_enrollment', 'authority_ordered_release')
+                 'core_enrollment', 'authority_ordered_release', 'enrolled_phone_key')
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 
 
@@ -60,6 +60,8 @@ def encode(kind, device_uuid, correlation_uuid, body):
     if kind == 'phone_custody' and (len(body) != 32 or not any(body)):
         deny()
     if kind in INSTALL_KINDS and len(body) != maximum:
+        deny()
+    if kind == 'enrolled_phone_key' and body[0] != 4:
         deny()
     return (bytes([1, code]) + uuid_bytes(device_uuid) + uuid_bytes(correlation_uuid)
             + len(body).to_bytes(2, 'little') + hashlib.sha256(body).digest() + body)

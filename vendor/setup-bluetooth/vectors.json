@@ -12,6 +12,8 @@
     {"case":"phone_relay_install_missing_transfer","route":1,"hello":"010101030300010148000000","local":73,"v1":true,"reply":"010301030300000000000300","compatible":false},
     {"case":"link_local_records","route":1,"hello":"010101050400010101000000","local":1,"v1":true,"reply":"010201050400010101000000","compatible":true},
     {"case":"link_local_install","route":1,"hello":"010101050400010141000000","local":65,"v1":true,"reply":"010201050400010141000000","compatible":true},
+    {"case":"link_local_ordered_install","route":1,"hello":"0101010504000101c1000000","local":193,"v1":true,"reply":"0102010504000101c1000000","compatible":true},
+    {"case":"link_local_ordered_unsupported","route":1,"hello":"0101010504000101c1000000","local":65,"v1":true,"reply":"010301050400000000000300","compatible":false},
     {"case":"core_records","route":2,"hello":"010102040100010211000000","local":17,"v1":true,"reply":"010202040100010111000000","compatible":true},
     {"case":"core_records_with_install","route":2,"hello":"010102040100010251000000","local":81,"v1":true,"reply":"010202040100010151000000","compatible":true},
     {"case":"core_install_unsupported","route":2,"hello":"010102040100010251000000","local":17,"v1":true,"reply":"010302040100000000000300","compatible":false},
@@ -43,5 +45,9 @@
   "ordered_result": {
     "delivery":"c8850000-0000-4000-8000-000000000001",
     "verified":"01130300c8850000000040008000000000000001"
+  },
+  "link_ordered_result": {
+    "delivery":"c8850000-0000-4000-8000-000000000001",
+    "verified":"01140300c8850000000040008000000000000001"
   }
 }

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import verify_setup_bluetooth as bluetooth
 
-MANIFEST_SHA256 = '25a90fc84f6f9c024be870b5d40ab133008785aca618f961a91abf17c9dd7d7f'
+MANIFEST_SHA256 = '7cc3766e8762e725d1f336d00c829440a12d20059e418fc1ac9b708bd89ac917'
 
 
 def verify_credential_discovery(ref, vectors):
@@ -92,7 +92,7 @@ def verify_install_records(ref, bluetooth_ref, transfer_vectors):
         accepted = ref['control'](ref['ACCEPT'], kind, row['transfer'], delivery)
         refused = ref['control'](ref['REFUSE'], kind, row['transfer'], delivery)
         for route, operation in ((1, 3), (2, 4), (1, 5)):
-            ordered = kind == 'authority_ordered_release' and operation != 5
+            ordered = kind in ('authority_ordered_release', 'enrolled_phone_key')
             ticket = selection(1, route, operation, 1, authority_install=True, ordered_install=ordered)
             connection = SimpleNamespace(selected=ticket)
             budget = ref['Budget'](lambda: 0, 10)
@@ -108,7 +108,7 @@ def verify_install_records(ref, bluetooth_ref, transfer_vectors):
             bluetooth.check(lane.offer(legacy, offer, target, budget, install_scope=scope) ==
                             refused, 'legacy installation offer')
             connection.selected = ticket
-            if kind in ref['RELEASES'] and operation in (3, 4):
+            if kind in ref['RELEASES']:
                 wrong_version = selection(1, route, operation, 2, authority_install=True,
                                           ordered_install=not ordered)
                 connection.selected = wrong_version
@@ -116,7 +116,8 @@ def verify_install_records(ref, bluetooth_ref, transfer_vectors):
                                 refused, 'installation release format mismatch')
                 connection.selected = ticket
             if ((operation == 3 and kind not in (*ref['RELEASES'], 'core_enrollment')) or
-                    (operation == 5 and kind in ('core_enrollment', 'authority_ordered_release'))):
+                    (operation == 5 and kind == 'core_enrollment') or
+                    (kind == 'enrolled_phone_key' and operation != 5)):
                 bluetooth.check(lane.offer(ticket, offer, target, budget, install_scope=scope) ==
                                 refused, 'installation record belongs to a different hop')
                 continue

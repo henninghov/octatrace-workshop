@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import runpy
 
-MANIFEST_SHA256 = '4afeb8b98d3eb35e0734242c1efecf375c5c86a29415e534958238f3ada25dd1'
+MANIFEST_SHA256 = 'e9a8753dfca582cb6b9c5562255a7f8a46ca18f0f9685b5d90f2f0af348d3494'
 
 
 def digest(data):

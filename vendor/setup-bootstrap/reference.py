@@ -121,7 +121,8 @@ class ReceiveLane:
                     (self.upstream != (kind == 'authority_attempt_challenge')) or
                     (kind in RELEASES and kind != RELEASES[ticket.ordered_install]) or
                     (ticket.operation == 3 and kind not in (*RELEASES, 'core_enrollment')) or
-                    (ticket.operation == 5 and kind in ('core_enrollment', 'authority_ordered_release'))):
+                    (ticket.operation == 5 and kind == 'core_enrollment') or
+                    (kind == 'enrolled_phone_key' and (ticket.operation != 5 or not ticket.ordered_install))):
                 return control(REFUSE, kind, transfer, correlation)
         if self.pending and (self.connection.selected != self.pending[0] or not self.pending[3].live()):
             self.close()

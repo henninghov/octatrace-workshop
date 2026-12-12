@@ -433,6 +433,39 @@
           "maxLength": 650
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "device_uuid",
+        "correlation_uuid",
+        "body_hex"
+      ],
+      "properties": {
+        "kind": {
+          "const": "enrolled_phone_key"
+        },
+        "device_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "correlation_uuid": {
+          "type": "string",
+          "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "body_hex": {
+          "type": "string",
+          "pattern": "^04[0-9a-f]{128}$",
+          "minLength": 130,
+          "maxLength": 130
+        }
+      }
     }
   ]
 }

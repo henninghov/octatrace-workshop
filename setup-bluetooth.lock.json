@@ -5,18 +5,18 @@
   "path": "vendor/setup-bluetooth",
   "files": {
     "procedure.json": "d4f816991ce1310cb00ca4572a23c8d4942733f3cfbb1d181ff1a3eec8bf7e2c",
-    "profile.json": "a61612648e048937f8b979acae90c57e1c8102e8fdbe4d13cb8d2e1bf91e6ea5",
-    "reference.py": "312e5f1afbddfc1fdf8607932b7dfb497971d7348037f44ed35f5377f5245c08",
-    "vectors.json": "c7b95f3af2140e9b3aef5071c3a300e4d3db7a8efa755a425b34ada4abec7055",
-    "vectors.schema.json": "ffea15e87b2ce063f11893878009ffd7fe3151d459f3077085258ed25f989ffe"
+    "profile.json": "dc3b7c06ad45624006f6e465b862556306cff78ea605c98333aac807c82c1e06",
+    "reference.py": "3313ec3921778a9ca2a29ecbe9683433faa454c8f943314ec64d0f0f6e85b176",
+    "vectors.json": "87b6dadb2ad6affe7a5d57ffb2cd704d349280bf78a7b4a52fc4e07cc5aa5394",
+    "vectors.schema.json": "ea5cc3fab81cb26e8aec8ff239d609c7e921962410a4b36be075d6b64c88ec50"
   },
   "dependencies": {
     "setup-transfer": {
-      "vectors.json": "831af5a79d1da25fa35c92825a32a5c0f09ccf4e0afd54521b04bec1024cbbfd",
-      "record.schema.json": "6d2c47141ace55cd120fda4a7692be93a3eed1b2f5edf74e850e19d22acfe55c",
-      "codec.py": "1fff9fa304858e7b2d8be2aeaf693a6dfb2db2b91251a1497bc0114feec702a3",
-      "profile.json": "ed6008419d4b69cf51d498ee56d29e0299c753c0058eefb1f632f2ff22ac2c87",
-      "reference.mjs": "a96a76ca4997e378a7c59387334694e2246f20c950344980bfaab6fbb1c2de42"
+      "vectors.json": "a17c2c6c3bb10603d2d661f6d14458df37bb165c2f9037977e1e17c892c2efbe",
+      "record.schema.json": "236f9d39dae39fb69dbe900bcf72d2b2542d2107180b9c29b41a8e8080db9d93",
+      "codec.py": "f4dd94b37a8279a41527e45cbdc5ca0511694b8c57435e668031686ed53f3cb3",
+      "profile.json": "f19d387e048600a658ff27073ba95df7f8943d4efb9d4de94162dc779158c62f",
+      "reference.mjs": "af728efcb28cc234ab768b27a2be3b4596f99c91b06bd2dcc810a864142726a1"
     },
     "authority-storage": {
       "codec.py": "0ff5d23900fd2fe679fa5c2ef3bad1b0c8a60a86ec7ee50a540199f63c5f4622",

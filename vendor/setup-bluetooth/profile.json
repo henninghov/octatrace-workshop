@@ -41,12 +41,17 @@
   "records": "Use the existing setup-transfer v1 frames, exactly 20 bytes per write-with-response or notification. Accept record traffic only for a selected record-capable operation and its separately admitted kind, target and correlation. During discovery only bounded public credential identification may be requested at the independent bootstrap gate. An ATT write or notification supplies no durable receipt.",
   "authority_install": {
     "extended_masks": {"3": 73, "4": 81, "5": 65},
-    "ordered_masks": {"3": 201, "4": 209},
-    "ordered_selection": "On operations 3 and 4 an offer containing ordered_install mandates authority_install and the full ordered mask. Each caller requires the exact ordered SELECT. Selection with only a legacy install mask cannot be used for an ordered release. Operation 5 retains its existing mask and record profile.",
+    "ordered_masks": {"3": 201, "4": 209, "5": 193},
+    "ordered_selection": "On operations 3, 4 and 5 an offer containing ordered_install mandates authority_install and the full ordered mask. Each caller requires the exact ordered SELECT. Selection with only a legacy install mask cannot be used for an ordered release. Operation 5 with mask 193 installs on LINK and does not initiate CORE discovery.",
     "ordered_result": {
       "length": 20,
       "layout": "u8 envelope=1, u8 kind=19, u16le operation 3 request, 16 network-order bytes of the delivery UUIDv4",
       "semantics": "On the protected phone-LINK control notification, LINK emits this result only for its current ordered relay after verifying the original CORE installation report against the admitted delivery and CORE factory key. The phone accepts it only for the current protected generation, ordered SELECT, request and delivery. It advances submission status. The signed report and custody are independent."
+    },
+    "link_ordered_result": {
+      "length": 20,
+      "layout": "u8 envelope=1, u8 kind=20, u16le operation 5 request, 16 network-order bytes of the delivery UUIDv4",
+      "semantics": "LINK accepts typed custody for an original LINK-signed report on the same protected operation 5 selection after fresh enrolled-phone proof. LINK emits this result after recording that custody. The phone matches generation, SELECT, request and delivery."
     },
     "selection": "On these operations an offer containing authority_install makes the extended mask mandatory. Respond with the exact extended mask or a correlated REJECT. A caller offering authority_install accepts only a SELECT for its original request, route and operation with the exact extended mask. A legacy SELECT never admits install traffic. An offer of this bit on any other operation has no install meaning.",
     "use": "Each active hop negotiates independently on the existing setup service. Fresh selection and the existing independent release, courier-proof and intended-target gates are required for install traffic. Legacy discovery and setup operations retain their original masks and behavior."

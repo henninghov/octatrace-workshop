@@ -64,7 +64,8 @@ class CodecTest(unittest.TestCase):
 
     def test_kind_lengths_uuid_and_custody_bounds(self):
         for kind, (_, maximum) in C['KINDS'].items():
-            body = b'\xa5' * maximum
+            body = (b'\x04' + b'\xa5' * (maximum - 1)
+                    if kind == 'enrolled_phone_key' else b'\xa5' * maximum)
             self.assertEqual(len(C['encode'](kind, DEVICE, CORRELATION, body)), 68 + maximum)
             for bad in (b'', body + b'0', None, True, bytearray(body), 'secret'):
                 with self.assertRaisesRegex(ValueError, '^Invalid setup transfer$'):
@@ -77,6 +78,8 @@ class CodecTest(unittest.TestCase):
             with self.assertRaises(ValueError): C['encode']('core_link', DEVICE, bad, b'a')
         for bad in (b'\0' * 32, b'a' * 31):
             with self.assertRaises(ValueError): C['encode']('phone_custody', DEVICE, CORRELATION, bad)
+        for bad in (b'\x02' + b'a' * 64, b'\x04' + b'a' * 63):
+            with self.assertRaises(ValueError): C['encode']('enrolled_phone_key', DEVICE, CORRELATION, bad)
 
     def test_preparse_size_version_digest_length_unknown_kind_and_truncations(self):
         good = record()

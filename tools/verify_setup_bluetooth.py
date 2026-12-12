@@ -6,7 +6,7 @@ from pathlib import Path
 import runpy
 
 PROFILE = 'octatrace-setup-bluetooth'
-MANIFEST_SHA256 = '0e8f6d87e8ec0bb603efcc0df6862bbc2a51d823095b16920b5886b87ac8f5e3'
+MANIFEST_SHA256 = 'ac7d0de004133788b6f806b07398f98028b66588c381a5ff2f2be5eb5c2f6fac'
 
 
 def check(ok, detail):
@@ -66,6 +66,9 @@ def verify(root):
     ordered = vectors['ordered_result']
     relay = ref['Selection'](1, ref['PHONE_LINK'], 3, 3, authority_install=True, ordered_install=True)
     check(ref['ordered_install_result'](relay, ordered['delivery']).hex() == ordered['verified'], 'ordered result')
+    direct = vectors['link_ordered_result']
+    link = ref['Selection'](1, ref['PHONE_LINK'], 5, 3, authority_install=True, ordered_install=True)
+    check(ref['link_install_result'](link, direct['delivery']).hex() == direct['verified'], 'ordered LINK result')
     return {'profile': PROFILE, 'version': 1, 'manifest_sha256': MANIFEST_SHA256,
             'exchanges': len(vectors['exchanges']), 'target_messages': 3, 'level': 'host contract', 'result': 'pass'}
 
