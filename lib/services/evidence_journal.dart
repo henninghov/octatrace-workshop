@@ -320,6 +320,7 @@ final class EvidenceJournal
         },
         'interrupted_after_write': {
           'reviewed_after_write',
+          'superseded_after_write',
           'awaiting_registry',
         },
         'awaiting_registry': {'verified'},
@@ -355,6 +356,7 @@ final class EvidenceJournal
       'cancelled_before_write',
       'preflight_failed',
       'reviewed_after_write',
+      'superseded_after_write',
     }.contains(record['phase'])) {
       throw const FormatException('Interrupted update requires review');
     }
@@ -374,6 +376,7 @@ final class EvidenceJournal
       'hardware': record['hardware'],
     };
     if (record['phase'] == 'reviewed_after_write' ||
+        record['phase'] == 'superseded_after_write' ||
         record['registry_challenge'] != null && record['phase'] == 'verified') {
       // Only one review may check and release an exclusive reservation at a time.
       final guard = await File('${lock.path}.review')

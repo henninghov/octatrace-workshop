@@ -19,7 +19,9 @@ final class ProcessProvisioningRunner
     implements
         ProvisioningRunner,
         FactoryStorageRunner,
-        FactoryCoreReworkRunner {
+        FactoryCoreReworkRunner,
+        FactoryLinkReworkRunner,
+        LinkReworkReviewRunner {
   ProcessProvisioningRunner(
     this.firmwareRoot,
     this.evidenceRoot, {
@@ -206,6 +208,60 @@ final class ProcessProvisioningRunner
     }
     return _execute(account, 'core-rework', input, pins, null, confirm);
   }
+
+  @override
+  Future<Json> runLinkRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  ) async {
+    const pins = {
+      ...linkReworkReviewPins,
+      'tools/link_rework_reset.py':
+          'b9e57103c2f536830be6889d46a001f85cbcab3157b15c6622f023ca737e75c6',
+    };
+    final selection = input['selection'];
+    if (selection is! Json ||
+        selection['role'] != 'Link' ||
+        selection['source'] is! String ||
+        !hexId(selection['source'], 64) ||
+        !factoryUuid(input['attempt_id']) ||
+        !factoryUuid(input['rework_id']) ||
+        input['verify'] != (confirm == null)) {
+      throw const ProvisioningFailure(
+        'Choose a matching LINK rework operation.',
+      );
+    }
+    final source = selection['source'];
+    final manifest = jsonDecode(
+      await File('$firmwareRoot/build/firmware/link/$source/manifest.json')
+          .readAsString(),
+    );
+    final files = manifest is Json ? manifest['source_files'] : null;
+    final reset = manifest is Json ? manifest['link_rework_reset'] : null;
+    if (files is! Json ||
+        reset is! Json ||
+        reset['version'] != 1 ||
+        reset['mode'] != 'signed' ||
+        pins.entries.any((pin) => files[pin.key] != pin.value)) {
+      throw const ProvisioningFailure(
+        'Select the matching LINK firmware with signed reset support.',
+      );
+    }
+    return _execute(account, 'link-rework-reset', input, pins, null, confirm);
+  }
+
+  @override
+  Future<Json> reviewLinkRework(String account, Json selection) =>
+      _execute(account, 'link-rework-review', selection, linkReworkReviewPins);
+  static const linkReworkReviewPins = {
+    'tools/link_rework_review.py':
+        'cbbb1d742d26253b4c616880fe5a226c0356dd54a93b996bdabac188dc3461fe',
+    'tools/first_setup.py':
+        '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+    'tools/core_rework.py':
+        'c76875dc6b830c669d9945d3ab6436d0df59cc3c71a0d8f34a404a864a163c7e',
+  };
 
   Future<bool> supportsReportInspection(BenchDefinition guide) =>
       _supportsStorageInspection(guide, report: true);
@@ -1821,6 +1877,11 @@ final class ProcessProvisioningRunner
     required String command,
     Json parameters = const {},
   }) async {
+    if (command == 'link-rework-reset') {
+      throw const ProvisioningFailure(
+        'Use the signed LINK factory reset flow.',
+      );
+    }
     if (command == 'factory-authority-inspection') {
       final guide = factoryInspectionGuide;
       if (guide == null || !guide.isFactoryAuthorityInspection) {
@@ -1873,6 +1934,8 @@ final class ProcessProvisioningRunner
           'credential-installation',
           'first-setup',
           'core-rework',
+          'link-rework-reset',
+          'link-rework-review',
           'report-activation',
           'credential-preparation',
           'authority-preparation',
@@ -1902,6 +1965,7 @@ final class ProcessProvisioningRunner
         : const {
             'first-setup',
             'core-rework',
+            'link-rework-reset',
             'report-activation',
             'credential-installation',
           }.contains(command)
@@ -1911,6 +1975,8 @@ final class ProcessProvisioningRunner
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
+        : command == 'link-rework-review'
+        ? ['-B', '$firmwareRoot/tools/link_rework_review.py']
         : command == 'credential-delivery'
         ? ['-B', '$firmwareRoot/tools/credential_delivery.py']
         : command == 'peer-inspection'
@@ -1965,6 +2031,8 @@ final class ProcessProvisioningRunner
         command == 'credential-installation' ||
         command == 'first-setup' ||
         command == 'core-rework' ||
+        command == 'link-rework-reset' ||
+        command == 'link-rework-review' ||
         command == 'report-activation' ||
         command == 'credential-preparation' ||
         authorityMaintenance ||
@@ -2206,6 +2274,19 @@ final class ProcessProvisioningRunner
       if (eventError != null) throw eventError!;
       if (confirmationError != null) throw confirmationError!;
       if (output[2] != 0 || inputError != null) {
+        if (command == 'link-rework-review' || command == 'link-rework-reset') {
+          final diagnostic = utf8
+              .decode(output[1] as List<int>, allowMalformed: true)
+              .trim();
+          final message = const {
+            'LINK_REWORK_REVIEW_FAILURE=3':
+                'LINK ownership-generation storage needs factory review.',
+            'LINK_REWORK_REVIEW_FAILURE=4': 'LINK ownership-generation storage could not be verified for a new reset.',
+          }[diagnostic];
+          throw ProvisioningFailure(
+            message ?? 'LINK rework stopped. Check the board in normal USB mode and select its installed firmware.',
+          );
+        }
         if (command == 'core-rework') {
           final diagnostic = utf8.decode(
             output[1] as List<int>,

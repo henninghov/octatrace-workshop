@@ -257,24 +257,32 @@ void main() {
   });
   tearDown(() async => temp.delete(recursive: true));
 
-  test('interrupted catalogue update confirms the registry from a fresh target proof', () async {
+  test('interrupted catalogue update recovers with newer signed proof dependencies', () async {
+    definition = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.inspectionV2Asset).readAsStringSync(),
+    );
     var mayFlush = true;
     store = EvidenceJournal(temp, flushUpdateIntent: () async => mayFlush);
     final registry = UpdateRegistry()..available = true;
     var wrongChallenge = false;
+    final dependencyDigests = <String>[];
     Future<Json> readProof(
       String account,
       Json selection,
       BenchDefinition dependency,
-    ) async => {
-      ...await proof(account, {
-        ...selection,
-        'source': selection['source'] ?? oldSource,
-      }, dependency),
-      'challenge': wrongChallenge
-          ? 'e' * 64
-          : selection['challenge'] ?? 'c' * 64,
-    };
+    ) async {
+      dependencyDigests.add(dependency.snapshotDigest);
+      return {
+        ...await proof(account, {
+          ...selection,
+          'source': selection['source'] ?? oldSource,
+        }, dependency),
+        'challenge': wrongChallenge
+            ? 'e' * 64
+            : selection['challenge'] ?? 'c' * 64,
+      };
+    }
+
     final update = session(
       catalogue: true,
       updateRegistry: registry,
@@ -287,13 +295,29 @@ void main() {
     runner.mode = 'bootloader';
     runner.installFailure = StateError('lost USB reply');
     await expectLater(update.install(confirmed: true), throwsStateError);
+    final interrupted = (await store.pendingUpdate(account, hardware))!;
+    expect(
+      interrupted['owner_dependency_guide_sha256'],
+      BenchDefinition.inspectionV2Digest,
+    );
+    expect(dependencyDigests.last, BenchDefinition.inspectionV2Digest);
     runner.mode = 'app';
+    definition = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.updateIdentityAsset).readAsStringSync(),
+    );
+    final reviewer = session(
+      catalogue: true,
+      updateRegistry: registry,
+      proofReader: readProof,
+    );
+    expect(await reviewer.checkPending(), isTrue);
     wrongChallenge = true;
-    await expectLater(update.reviewInterrupted(), throwsFormatException);
+    await expectLater(reviewer.reviewInterrupted(), throwsFormatException);
+    expect(dependencyDigests.last, BenchDefinition.updateIdentityDigest);
     wrongChallenge = false;
     mayFlush = false;
     await expectLater(
-      update.reviewInterrupted(),
+      reviewer.reviewInterrupted(),
       throwsA(isA<FileSystemException>()),
     );
     expect(
@@ -310,11 +334,118 @@ void main() {
     mayFlush = true;
     await reopened.syncRegistry();
     expect(reopened.phase, 'verified');
+    expect(reopened.report?['guide_snapshot'], interrupted['guide_snapshot']);
     expect(
       reopened.report?['review']['previous_phase'],
       'interrupted_after_write',
     );
     expect(registry.confirmations, hasLength(1));
+    expect(
+      runner.commands.where((command) => command == 'install'),
+      hasLength(1),
+    );
+  });
+
+  test('qualified recovery firmware closes the previous intent and retains its evidence', () async {
+    var mayFlush = true;
+    store = EvidenceJournal(temp, flushUpdateIntent: () async => mayFlush);
+    final registry = UpdateRegistry()..available = true;
+    final recoveredSource = '9' * 64;
+    final recoveredArtifact = '8' * 64;
+    var observedSource = oldSource;
+    Future<Json> readProof(
+      String account,
+      Json selection,
+      BenchDefinition dependency,
+    ) async {
+      final result = await proof(account, {
+        ...selection,
+        'source': selection['source'] ?? observedSource,
+      }, dependency);
+      return {
+        ...result,
+        'challenge':
+            selection['challenge'] ??
+            (observedSource == oldSource ? 'c' : 'e') * 64,
+      };
+    }
+
+    final attempt = session(
+      catalogue: true,
+      updateRegistry: registry,
+      proofReader: readProof,
+    );
+    final image = UsbInventory.fromJson(
+      await runner.execute(account: account, command: 'inventory'),
+    ).builds.single;
+    await attempt.preflight(operatorReady: true, image: image);
+    runner.mode = 'bootloader';
+    runner.installFailure = StateError('interrupted');
+    await expectLater(attempt.install(confirmed: true), throwsStateError);
+    final original = (await store.pendingUpdate(account, hardware))!;
+    final review = session(
+      catalogue: true,
+      updateRegistry: registry,
+      proofReader: readProof,
+    );
+    expect(await review.checkPending(), isTrue);
+    expect(review.canReviewRecovered, isTrue);
+    runner.mode = 'app';
+    await expectLater(
+      review.reviewInterrupted(recovered: true),
+      throwsFormatException,
+    );
+    observedSource = newSource;
+    await expectLater(
+      review.reviewInterrupted(recovered: true),
+      throwsFormatException,
+    );
+    observedSource = recoveredSource;
+    await expectLater(
+      review.reviewInterrupted(recovered: true),
+      throwsFormatException,
+    );
+    expect(await store.pendingUpdate(account, hardware), original);
+
+    runner.buildSource = recoveredSource;
+    runner.buildArtifact = recoveredArtifact;
+    mayFlush = false;
+    await expectLater(
+      review.reviewInterrupted(recovered: true),
+      throwsA(isA<FileSystemException>()),
+    );
+    final saved = (await store.pendingUpdate(account, hardware))!;
+    expect(saved['phase'], 'superseded_after_write');
+    expect(saved['after_source'], newSource);
+    expect(saved['guide_snapshot'], original['guide_snapshot']);
+    expect(saved['after_proof'], isNull);
+    expect(saved['review']['identity_proof']['build'], recoveredSource);
+    expect(saved['review']['recovered_artifact'], recoveredArtifact);
+    expect(saved['review']['previous_phase'], 'interrupted_after_write');
+    expect(
+      File(await store.exportUpdate(original, temp.path)).existsSync(),
+      isTrue,
+    );
+
+    final reopened = session(
+      catalogue: true,
+      updateRegistry: registry,
+      proofReader: readProof,
+    );
+    expect(await reopened.checkPending(), isTrue);
+    expect(reopened.canReviewRecovered, isTrue);
+    expect(reopened.canReviewInterrupted, isFalse);
+    mayFlush = true;
+    runner.buildArtifact = '7' * 64;
+    await expectLater(
+      reopened.reviewInterrupted(recovered: true),
+      throwsFormatException,
+    );
+    runner.buildArtifact = recoveredArtifact;
+    await reopened.reviewInterrupted(recovered: true);
+    expect(reopened.report, saved);
+    expect(await store.pendingUpdate(account, hardware), isNull);
+    expect(registry.confirmations, isEmpty);
     expect(
       runner.commands.where((command) => command == 'install'),
       hasLength(1),

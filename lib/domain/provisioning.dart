@@ -152,6 +152,18 @@ abstract interface class FactoryCoreReworkRunner {
   );
 }
 
+abstract interface class LinkReworkReviewRunner {
+  Future<Json> reviewLinkRework(String account, Json selection);
+}
+
+abstract interface class FactoryLinkReworkRunner {
+  Future<Json> runLinkRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  );
+}
+
 final class ProvisioningFailure implements Exception {
   const ProvisioningFailure(this.message);
   final String message;

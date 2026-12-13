@@ -71,6 +71,9 @@ Future<void> main() async {
   final inspectionDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.inspectionV2Asset),
   );
+  final updateIdentityDefinition = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
+  );
   final readinessDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.readinessAsset),
   );
@@ -176,7 +179,7 @@ Future<void> main() async {
                   provisioner.proveUpdateIdentity(
                     account,
                     selection,
-                    inspectionDefinition,
+                    updateIdentityDefinition,
                   ),
               claimedUpdateFactory: (account, device, article, current) =>
                   ClaimedUpdateSession(
@@ -187,7 +190,7 @@ Future<void> main() async {
                     runner: provisioner,
                     prove: provisioner.proveUpdateIdentity,
                     store: journal,
-                    definition: inspectionDefinition,
+                    definition: updateIdentityDefinition,
                     updateRegistry: gateway,
                     newId: newRequestId,
                     now: DateTime.now,

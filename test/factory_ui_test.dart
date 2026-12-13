@@ -31,12 +31,14 @@ class ReworkUiGateway extends FactoryUiGateway
   Object? preparedRequestId;
   Completer<void>? holdReply;
   List<Object?>? sentEpochPages;
+  final overrides = <String, Json>{};
 
   @override
   Future<Json> coreReworkRequest(Json request) async {
     final action = request['action'] as String;
     actions.add(action);
-    switch (action) {
+    if (overrides[action] case final Json reply) return reply;
+    switch (action.replaceFirst('_link_rework', '_core_rework')) {
       case 'active_core_rework':
         return {'active': active};
       case 'prepare_core_rework':
@@ -68,6 +70,8 @@ class ReworkUiRunner extends p.SetupRunner implements FactoryCoreReworkRunner {
   ReworkUiRunner({this.legacyRecovery = false});
 
   final bool legacyRecovery;
+  Json reviewOverrides = {};
+  Json resultOverrides = {};
   @override
   Future<Json> execute({
     required String account,
@@ -117,6 +121,7 @@ class ReworkUiRunner extends p.SetupRunner implements FactoryCoreReworkRunner {
         'phase': 4,
         'epoch_pages': ['88' * 32, '99' * 32],
       },
+      ...reviewOverrides,
     });
     if (approved['confirm'] != true) {
       return {...result, 'passed': false, 'cancelled': true};
@@ -127,7 +132,43 @@ class ReworkUiRunner extends p.SetupRunner implements FactoryCoreReworkRunner {
       'passed': true,
       'cancelled': false,
       'restart': {'review': '66' * 298},
+      ...resultOverrides,
     };
+  }
+}
+
+class LinkReworkUiRunner extends p.SetupRunner
+    implements LinkReworkReviewRunner {
+  Json? reviewed;
+  List<String>? pageDigests;
+  int nextGeneration = 2;
+
+  @override
+  Future<Json> reviewLinkRework(String account, Json selection) async {
+    expect(account, f.account);
+    reviewed = selection;
+    return {
+      'serial': selection['serial'],
+      'source': selection['source'],
+      'review': '33' * 298,
+      'next_ownership_generation': nextGeneration,
+      if (pageDigests != null) 'epoch_pages': pageDigests,
+    };
+  }
+}
+
+class LinkResetUiRunner extends ReworkUiRunner
+    implements FactoryLinkReworkRunner {
+  LinkResetUiRunner() : super(legacyRecovery: true);
+
+  @override
+  Future<Json> runLinkRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  ) {
+    expect(input['selection']['role'], 'Link');
+    return super.runCoreRework(account, input, confirm);
   }
 }
 
@@ -361,9 +402,9 @@ void main() {
   ) async {
     final store = configureDevelopmentReview();
     await show(t);
-    expect(find.text('Review rework…'), findsNothing);
+    expect(find.text('Inspect CORE setup…'), findsNothing);
     await tap(t, 'Danger Zone');
-    await tap(t, 'Review rework…');
+    await tap(t, 'Inspect CORE setup…');
     expect(find.text('Workspace / Test bench'), findsOneWidget);
     expect(
       t.widget<BenchPanel>(find.byType(BenchPanel)).initialDeviceId,
@@ -394,12 +435,12 @@ void main() {
       );
       await show(t);
       await tap(t, 'Danger Zone');
-      expect(find.text('Review signed reset…'), findsOneWidget);
+      expect(find.text('Factory Reset'), findsOneWidget);
       final registry = await backend.load();
       final device = registry.devices.single,
           article = registry.articles.single;
       final build = FirmwareBuild.fromJson({...p.buildJson(), 'role': 'Core'});
-      await c.reworkDevelopmentCore(
+      await c.reworkDevelopmentDevice(
         device,
         article,
         p.target,
@@ -409,7 +450,7 @@ void main() {
       );
       expect(backend.actions, isEmpty);
       expect(c.message, contains('matching USB device'));
-      await c.reworkDevelopmentCore(
+      await c.reworkDevelopmentDevice(
         device,
         article,
         p.target,
@@ -418,7 +459,7 @@ void main() {
       );
       expect(backend.actions, ['prepare_core_rework']);
       backend.holdReply = Completer<void>();
-      final expiring = c.reworkDevelopmentCore(
+      final expiring = c.reworkDevelopmentDevice(
         device,
         article,
         p.target,
@@ -440,7 +481,7 @@ void main() {
       backend.holdReply = null;
       backend.deviceState = 'provisioned';
       backend.actions.removeRange(1, backend.actions.length);
-      await c.reworkDevelopmentCore(
+      await c.reworkDevelopmentDevice(
         device,
         article,
         p.target,
@@ -467,7 +508,7 @@ void main() {
           'verified': verified,
           'released': true,
         };
-        await c.reworkDevelopmentCore(
+        await c.reworkDevelopmentDevice(
           pending,
           article,
           p.target,
@@ -489,7 +530,7 @@ void main() {
         'verified': false,
         'released': false,
       };
-      await c.reworkDevelopmentCore(
+      await c.reworkDevelopmentDevice(
         (await backend.load()).devices.single,
         article,
         p.target,
@@ -529,7 +570,7 @@ void main() {
       await base.signIn(c);
       final registry = await backend.load();
       var dialogs = 0;
-      Future<void> resume() => c.reworkDevelopmentCore(
+      Future<void> resume() => c.reworkDevelopmentDevice(
         registry.devices.single,
         registry.articles.single,
         p.target,
@@ -589,6 +630,180 @@ void main() {
     },
   );
 
+  testWidgets(
+    'LINK factory reset review uses the signed reader without retiring ownership',
+    (t) async {
+      c.dispose();
+      final backend = ReworkUiGateway()
+        ..reworkFixture = true
+        ..owner = f.account;
+      final runner = LinkReworkUiRunner();
+      gateway = backend;
+      c = WorkshopController(
+        gateway,
+        base.Runner(),
+        MemoryEvidence(),
+        provisioner: runner,
+      );
+      await show(t);
+      await tap(t, 'Danger Zone');
+      await tap(t, 'Rescan USB and reload builds');
+      final selector = find.byType(DropdownButtonFormField<String>).last;
+      await t.ensureVisible(selector);
+      await t.tap(selector);
+      await t.pumpAndSettle();
+      await t.tap(find.text(FirmwareBuild.fromJson(p.buildJson()).label).last);
+      await t.pumpAndSettle();
+      await tap(t, 'Review LINK factory reset…');
+      expect(find.text('LINK factory reset review'), findsOneWidget);
+      expect(find.text('Next ownership generation 2'), findsOneWidget);
+      expect(
+        find.text('Review the Bluetooth bond and pairing cache.'),
+        findsOneWidget,
+      );
+      expect(find.text('Confirm Factory Reset'), findsNothing);
+      expect(runner.reviewed?['hardware'], p.hardware);
+      expect(runner.reviewed?['public_key'], backend.fixtureKey);
+      expect(backend.actions, isEmpty);
+      expect(backend.owner, f.account);
+      await tap(t, 'Done');
+      runner.pageDigests = ['88' * 32, '99' * 32];
+      await tap(t, 'Review LINK factory reset…');
+      expect(
+        find.text('Verified legacy ownership-generation pages'),
+        findsOneWidget,
+      );
+      expect(find.text('88' * 32), findsOneWidget);
+      expect(find.text('99' * 32), findsOneWidget);
+      expect(find.text('Confirm Factory Reset'), findsNothing);
+      expect(backend.actions, isEmpty);
+      await tap(t, 'Done');
+      final registry = await backend.load();
+      final device = registry.devices.single;
+      final article = registry.articles.single;
+      expect(
+        await c.reviewLinkRework(
+          device,
+          article,
+          UsbTarget.fromJson(p.targetJson('bootloader')),
+          p.build,
+        ),
+        isNull,
+      );
+      expect(c.message, contains('Select the claimed development LINK'));
+      runner.nextGeneration = 1;
+      expect(
+        await c.reviewLinkRework(device, article, p.target, p.build),
+        isNull,
+      );
+      expect(c.message, contains('did not match the selected device'));
+      runner.nextGeneration = 2;
+      runner.pageDigests = ['88' * 32];
+      expect(
+        await c.reviewLinkRework(device, article, p.target, p.build),
+        isNull,
+      );
+      expect(c.message, contains('did not match the selected device'));
+    },
+  );
+
+  testWidgets(
+    'D001 LINK recovery holds and retires the claim after signed restart verification',
+    (t) async {
+      c.dispose();
+      final backend = ReworkUiGateway()
+        ..reworkFixture = true
+        ..legacyRecoveryEligible = true
+        ..owner = f.account;
+      backend.backend
+        ..role = 'Link'
+        ..state = 'ready';
+      gateway = backend;
+      c = WorkshopController(
+        gateway,
+        base.Runner(),
+        MemoryEvidence(),
+        provisioner: LinkResetUiRunner(),
+      );
+      await base.signIn(c);
+      final registry = await backend.load();
+      final device = registry.devices.single,
+          article = registry.articles.single;
+      await c.reworkDevelopmentDevice(device, article, p.target, p.build, (
+        review,
+      ) async {
+        expect(backend.actions, ['prepare_link_rework']);
+        expect(review['epoch_pages'], ['88' * 32, '99' * 32]);
+        return true;
+      });
+      expect(backend.actions, [
+        'prepare_link_rework',
+        'hold_link_rework',
+        'release_link_rework',
+        'verify_link_rework_restart',
+        'finish_link_rework',
+      ]);
+      expect(backend.sentEpochPages, ['88' * 32, '99' * 32]);
+      expect(backend.owner, isNull);
+      expect(c.message, contains('LINK rework verified'));
+    },
+  );
+
+  testWidgets('D001 refuses incomplete evidence before retiring the claim', (
+    t,
+  ) async {
+    for (final (action, review, result, message)
+        in <(String?, Json, Json, String)>[
+          ('prepare_link_rework', {}, {}, 'review challenge'),
+          (null, {'review_token': 'bad'}, {}, 'rework review did not verify'),
+          (null, {'identity_proof': null}, {}, 'identity proof is required'),
+          ('hold_link_rework', {}, {}, 'did not hold'),
+          (
+            null,
+            {},
+            {'attempt_id': 'wrong'},
+            'did not match the selected rework',
+          ),
+          (null, {}, {'restart': null}, 'Restart verification is pending'),
+          ('verify_link_rework_restart', {}, {}, 'could not verify'),
+          ('finish_link_rework', {}, {}, 'Registry confirmation is pending'),
+        ]) {
+      c.dispose();
+      final backend = ReworkUiGateway()
+        ..reworkFixture = true
+        ..legacyRecoveryEligible = true
+        ..owner = f.account;
+      backend.backend
+        ..role = 'Link'
+        ..state = 'ready';
+      if (action != null) backend.overrides[action] = {};
+      final runner = LinkResetUiRunner()
+        ..reviewOverrides = review
+        ..resultOverrides = result;
+      gateway = backend;
+      c = WorkshopController(
+        gateway,
+        base.Runner(),
+        MemoryEvidence(),
+        provisioner: runner,
+      );
+      await base.signIn(c);
+      final registry = await backend.load();
+      await c.reworkDevelopmentDevice(
+        registry.devices.single,
+        registry.articles.single,
+        p.target,
+        p.build,
+        (_) async => true,
+      );
+      expect(c.message, contains(message));
+      expect(backend.owner, f.account);
+      if (action != 'finish_link_rework') {
+        expect(backend.actions, isNot(contains('finish_link_rework')));
+      }
+    }
+  });
+
   for (final legacy in [false, true]) {
     testWidgets(
       'reset dialog requires typing the selected serial (recovery $legacy)',
@@ -615,7 +830,7 @@ void main() {
             home: Scaffold(
               body: ListenableBuilder(
                 listenable: c,
-                builder: (context, _) => CoreReworkPanel(
+                builder: (context, _) => DeviceReworkPanel(
                   workshop: c,
                   device: registry.devices.single,
                   article: registry.articles.single,
@@ -624,7 +839,7 @@ void main() {
             ),
           ),
         );
-        await tap(t, 'Refresh USB and firmware');
+        await tap(t, 'Rescan USB and reload builds');
         expect(
           find.text('Connected CORE · ${p.target.hardware}'),
           findsOneWidget,
@@ -639,7 +854,7 @@ void main() {
         await t.tap(find.text(build.label).last);
         await t.pumpAndSettle();
         if (legacy) {
-          await tap(t, 'Review signed reset…');
+          await tap(t, 'Factory Reset');
           expect(find.byType(AlertDialog), findsNothing);
           expect(
             c.message,
@@ -649,18 +864,32 @@ void main() {
           backend.actions.clear();
           backend.legacyRecoveryEligible = true;
         }
-        await tap(t, 'Review signed reset…');
+        await tap(t, 'Factory Reset');
         expect(
           find.text(
             legacy
                 ? 'Confirm D002 ownership-generation recovery'
-                : 'Confirm development CORE reset',
+                : 'Confirm CORE factory reset',
           ),
           findsOneWidget,
         );
         if (legacy) expect(find.text('Page 1\n${'88' * 32}'), findsOneWidget);
+        expect(
+          find.text('${build.version} · ${build.source.substring(0, 8)}'),
+          findsNWidgets(2),
+        );
+        expect(find.text('Erase installed peer storage.'), findsOneWidget);
+        expect(find.text('Erase installed authority storage.'), findsOneWidget);
+        expect(find.text('Erase setup report storage.'), findsOneWidget);
+        expect(
+          t.widget<AlertDialog>(find.byType(AlertDialog)).constraints!.maxWidth,
+          560,
+        );
         expect(backend.actions, ['prepare_core_rework']);
-        final reset = find.widgetWithText(FilledButton, 'Reset CORE');
+        final reset = find.widgetWithText(
+          FilledButton,
+          'Confirm Factory Reset',
+        );
         await t.ensureVisible(find.byType(TextField));
         await t.enterText(find.byType(TextField), 'D000000000099');
         await t.pumpAndSettle();
@@ -668,7 +897,7 @@ void main() {
         await tap(t, 'Cancel');
         expect(backend.actions, ['prepare_core_rework']);
         if (legacy) {
-          await tap(t, 'Review signed reset…');
+          await tap(t, 'Factory Reset');
           await t.pump(WorkshopController.coreReworkApprovalWindow);
           await t.pumpAndSettle();
           expect(find.byType(AlertDialog), findsNothing);
@@ -678,12 +907,12 @@ void main() {
             'prepare_core_rework',
           ]);
         }
-        await tap(t, 'Review signed reset…');
+        await tap(t, 'Factory Reset');
         await t.ensureVisible(find.byType(TextField));
         await t.enterText(find.byType(TextField), backend.serial);
         await t.pumpAndSettle();
         expect(t.widget<FilledButton>(reset).onPressed, isNotNull);
-        await tap(t, 'Reset CORE');
+        await tap(t, 'Confirm Factory Reset');
         expect(backend.actions.last, 'finish_core_rework');
         expect(
           backend.sentEpochPages,
@@ -715,7 +944,7 @@ void main() {
       gateway.environment = 'production';
       await show(t);
       await tap(t, 'Danger Zone');
-      await tap(t, 'Review rework…');
+      await tap(t, 'Inspect CORE setup…');
       expect(find.text('Workspace / Provisioning'), findsOneWidget);
       expect(c.message, contains('development factory identity'));
       expect(c.bench!.report, isNull);
@@ -726,7 +955,7 @@ void main() {
     configureDevelopmentReview(withGuide: false);
     await show(t);
     await tap(t, 'Danger Zone');
-    await tap(t, 'Review rework…');
+    await tap(t, 'Inspect CORE setup…');
     expect(find.text('Workspace / Provisioning'), findsOneWidget);
     expect(c.message, contains('qualified CORE storage inspection'));
     expect(c.bench!.report, isNull);
@@ -745,7 +974,7 @@ void main() {
     final existing = session.report;
     await t.pump();
     await tap(t, 'Danger Zone');
-    await tap(t, 'Review rework…');
+    await tap(t, 'Inspect CORE setup…');
     expect(c.message, contains('Finish the current Test bench attempt'));
     expect(identical(session.report, existing), isTrue);
     expect(store.records, hasLength(1));

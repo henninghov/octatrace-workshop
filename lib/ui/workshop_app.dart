@@ -943,19 +943,24 @@ class _WorkshopShellState extends State<WorkshopShell> {
             ),
           if (article != null &&
               (c!.canReviewDevelopmentCore(selected, article) ||
-                  c!.canReworkDevelopmentCore(selected, article)))
+                  c!.canReworkDevelopmentDevice(selected, article) ||
+                  c!.canReviewLinkRework(selected, article)))
             Card(
               child: ExpansionTile(
                 key: ValueKey('danger-zone-${selected.id}'),
                 title: const Text('Danger Zone'),
+                tilePadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 4,
+                ),
                 textColor: Theme.of(context).colorScheme.error,
                 collapsedTextColor: Theme.of(context).colorScheme.error,
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                childrenPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
                 children: [
                   if (c!.canReviewDevelopmentCore(selected, article)) ...[
                     const Text(
-                      'Review the factory identity and setup storage before reworking this development CORE. The guided review is read-only.',
+                      'Inspect this CORE’s factory identity and setup storage. This check is read-only.',
                     ),
                     gap(12),
                     OutlinedButton(
@@ -972,12 +977,15 @@ class _WorkshopShellState extends State<WorkshopShell> {
                                 page = 'Test bench';
                               });
                             },
-                      child: const Text('Review rework…'),
+                      child: const Text('Inspect CORE setup…'),
                     ),
+                    if (c!.canReworkDevelopmentDevice(selected, article))
+                      gap(12),
                   ],
-                  if (c!.canReworkDevelopmentCore(selected, article))
-                    CoreReworkPanel(
-                      key: ValueKey('core-rework-${selected.id}'),
+                  if (c!.canReworkDevelopmentDevice(selected, article) ||
+                      c!.canReviewLinkRework(selected, article))
+                    DeviceReworkPanel(
+                      key: ValueKey('device-rework-${selected.id}'),
                       workshop: c!,
                       device: selected,
                       article: article,

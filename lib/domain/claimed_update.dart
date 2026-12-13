@@ -53,8 +53,9 @@ final class ClaimedUpdateSession {
     required this.now,
     required this.workshopFingerprint,
     required this.current,
-  }) : guideSnapshot = guideSnapshot ?? _catalogueGuide(definition) {
-    guide = _readGuide(this.guideSnapshot, definition);
+  }) : guideSnapshot =
+           guideSnapshot ?? _catalogueGuide(definition.snapshotDigest) {
+    guide = _readGuide(this.guideSnapshot, definition.snapshotDigest);
     if (!{'Link', 'Core'}.contains(article.role) ||
         (!usesCatalogue && (guide['role'] ?? 'Core') != article.role)) {
       throw const FormatException(
@@ -69,12 +70,12 @@ final class ClaimedUpdateSession {
   static String _guideHash(String snapshot) =>
       sha256.convert(utf8.encode(snapshot)).toString();
 
-  static String _catalogueGuide(BenchDefinition definition) => jsonEncode({
+  static String _catalogueGuide(String dependencyDigest) => jsonEncode({
     'format': 1,
     'key': 'claimed-firmware-catalogue-update',
     'revision': 1,
     'proof_runner_sha256': firmwareUpdateProofDigest,
-    'owner_dependency_guide_sha256': definition.snapshotDigest,
+    'owner_dependency_guide_sha256': dependencyDigest,
     'steps': [
       {
         'number': 1,
@@ -95,8 +96,9 @@ final class ClaimedUpdateSession {
     ],
   });
 
-  static Json _readGuide(String snapshot, BenchDefinition definition) {
-    if (snapshot == _catalogueGuide(definition)) {
+  static Json _readGuide(String snapshot, String dependencyDigest) {
+    if (snapshot == _catalogueGuide(dependencyDigest) ||
+        snapshot == _catalogueGuide(BenchDefinition.inspectionV2Digest)) {
       return jsonDecode(snapshot) as Json;
     }
     if (!{
@@ -148,9 +150,14 @@ final class ClaimedUpdateSession {
   Json? report;
   Json? priorPending;
   bool busy = false;
+  String? get _pendingPhase => (priorPending ?? report)?['phase'] as String?;
   bool get canReviewInterrupted =>
-      (priorPending ?? report)?['phase'] == 'interrupted_after_write' ||
+      _pendingPhase == 'interrupted_after_write' ||
       priorPending?['phase'] == 'reviewed_after_write';
+  bool get canReviewRecovered =>
+      usesCatalogue &&
+      (_pendingPhase == 'interrupted_after_write' ||
+          priorPending?['phase'] == 'superseded_after_write');
   bool get canSyncRegistry =>
       updateRegistry != null &&
       ((priorPending ?? report)?['phase'] == 'awaiting_registry' ||
@@ -242,17 +249,18 @@ final class ClaimedUpdateSession {
     return UsbInventory.fromJson(result);
   }
 
-  Future<void> _requireApplicationTarget() async {
+  Future<UsbInventory> _requireApplicationTarget() async {
     final inventory = await _inventory();
     if (inventory.targets.length != 1 ||
         inventory.targets.single.hardware != device.hardwareUid ||
         inventory.targets.single.mode != 'app') {
       throw FormatException('Connect the selected $role in application mode');
     }
+    return inventory;
   }
 
-  Future<void> reviewInterrupted() async {
-    if (busy || !canReviewInterrupted) {
+  Future<void> reviewInterrupted({bool recovered = false}) async {
+    if (busy || !(recovered ? canReviewRecovered : canReviewInterrupted)) {
       throw StateError('No interrupted update is available for review');
     }
     busy = true;
@@ -273,10 +281,10 @@ final class ClaimedUpdateSession {
         throw const FormatException('The saved update binding changed');
       }
       final snapshot = saved['guide_snapshot'] as String;
-      final previousGuide = _readGuide(snapshot, definition);
+      final previousGuide = _readGuide(snapshot, definition.snapshotDigest);
       final catalogue =
           previousGuide['key'] == 'claimed-firmware-catalogue-update';
-      final source = saved['after_source'] as String;
+      final targetSource = saved['after_source'] as String;
       if (_guideHash(snapshot) != saved['guide_sha256'] ||
           (!catalogue &&
               ((previousGuide['role'] ?? 'Core') != article.role ||
@@ -289,7 +297,7 @@ final class ClaimedUpdateSession {
             firmwareUpdateProofDigest,
             _priorProofDigest,
           }.contains(saved['proof_runner_sha256']) ||
-          !hexId(source, 64) ||
+          !hexId(targetSource, 64) ||
           const [
             'proof_runner_sha256',
             'owner_dependency_guide_sha256',
@@ -297,39 +305,62 @@ final class ClaimedUpdateSession {
         throw const FormatException('The saved update guide changed');
       }
       final before = saved['before_proof'] as Json;
-      _checkProof(before, saved['before_source'] as String, key);
-      await _requireApplicationTarget();
+      final beforeSource = saved['before_source'] as String;
+      _checkProof(before, beforeSource, key);
+      final inventory = await _requireApplicationTarget();
+      final challenge = recovered
+          ? null
+          : saved['registry_challenge'] as String?;
       final after = await prove(
         account,
-        _selection(
-          source,
-          key,
-          challenge: saved['registry_challenge'] as String?,
-        ),
+        _selection(recovered ? null : targetSource, key, challenge: challenge),
         definition,
       );
       _checkSession();
+      final source = recovered ? after['build'] as String : targetSource;
       _checkProof(after, source, key);
+      FirmwareBuild? recoveredBuild;
+      if (recovered) {
+        final builds = inventory.builds.where(
+          (build) => build.role == article.role && build.source == source,
+        );
+        if (!hexId(source, 64) ||
+            source == beforeSource ||
+            source == targetSource ||
+            builds.length != 1) {
+          throw const FormatException(
+            'A different, qualified recovery firmware build is required.',
+          );
+        }
+        recoveredBuild = builds.single;
+        if (saved['phase'] == 'superseded_after_write' &&
+            (saved['review']['identity_proof']['build'] != source ||
+                saved['review']['recovered_artifact'] !=
+                    recoveredBuild.artifact)) {
+          throw const FormatException('The saved recovery firmware changed.');
+        }
+      }
       if (after['boot'] == before['boot'] ||
           after['challenge'] == before['challenge'] ||
-          (saved['registry_challenge'] != null &&
-              after['challenge'] != saved['registry_challenge']) ||
+          (challenge != null && after['challenge'] != challenge) ||
           await _currentKey() != key) {
         throw const FormatException(
           'A fresh target boot and original key are required',
         );
       }
       var reviewed = saved;
-      if (saved['phase'] != 'reviewed_after_write') {
+      if (saved['phase'] == 'interrupted_after_write') {
         final bundle = await workshopFingerprint();
         _checkSession();
         if (!hexId(bundle, 64)) {
           throw const FormatException('Workshop build fingerprint unavailable');
         }
-        final registryPending = saved['registry_challenge'] != null;
+        final registryPending = challenge != null;
         reviewed = {
           ...saved,
-          'phase': registryPending
+          'phase': recovered
+              ? 'superseded_after_write'
+              : registryPending
               ? 'awaiting_registry'
               : 'reviewed_after_write',
           'generation': (saved['generation'] as int) + 1,
@@ -339,6 +370,10 @@ final class ClaimedUpdateSession {
             'workshop_sha256': bundle,
             'verified_at': now().toUtc().toIso8601String(),
             'identity_proof': after,
+            if (recoveredBuild != null) ...{
+              'recovered_version': recoveredBuild.version,
+              'recovered_artifact': recoveredBuild.artifact,
+            },
           },
         };
         await store.saveUpdate(reviewed);

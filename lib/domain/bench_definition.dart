@@ -98,6 +98,7 @@ final class BenchDefinition {
       'e14d4d3aaa7310d5ac9da100e76f91a1a61309a531b3043f81d4c7d625b2f889';
   static const inspectionAsset = 'assets/bench/credential-inspection.v1.json';
   static const inspectionV2Asset = 'assets/bench/credential-inspection.v2.json';
+  static const updateIdentityAsset = 'assets/bench/update-identity.v1.json';
   static const readinessAsset = 'assets/bench/credential-readiness.v2.json';
   static const legacyReadinessAsset =
       'assets/bench/credential-readiness.v1.json';
@@ -116,6 +117,8 @@ final class BenchDefinition {
       'f49a91ec168090155f258c3a04636580cfa5f3fc7fbeb9f90949f203c92f48b4';
   static const inspectionV2Digest =
       'b128b5f3d21922a1522dcc01ae4403da3d1456da3248bf55e07bce583f5da94f';
+  static const updateIdentityDigest =
+      'a501ad7f44e0d2e5f169c55f2b746a4cef6c83bbbf02bf1ac713f6e52b6e07d4';
 
   static const readinessDigest =
       'd74c1e354ebdde8789c1c20edb2f5b9b3c10e18747bd2020e1b1625c6b326eff';
@@ -164,6 +167,7 @@ final class BenchDefinition {
         snapshotDigest != legacyDigest &&
         snapshotDigest != inspectionDigest &&
         snapshotDigest != inspectionV2Digest &&
+        snapshotDigest != updateIdentityDigest &&
         snapshotDigest != readinessDigest &&
         snapshotDigest != deliveryDigest &&
         snapshotDigest != installationDigest &&

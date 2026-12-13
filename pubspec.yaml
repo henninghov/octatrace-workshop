@@ -39,6 +39,7 @@ flutter:
     - assets/bench/provisioned-identity.v2.json
     - assets/bench/credential-inspection.v1.json
     - assets/bench/credential-inspection.v2.json
+    - assets/bench/update-identity.v1.json
     - assets/bench/credential-readiness.v1.json
     - assets/bench/credential-readiness.v2.json
     - assets/bench/startup-diagnostics.v1.json

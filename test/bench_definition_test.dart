@@ -212,6 +212,20 @@ void main() {
     skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false,
   );
 
+  test('update identity pins match the firmware checkout', () async {
+    final guide = BenchDefinition.fromSnapshot(
+      await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
+    );
+    for (final pin in guide.runnerFiles.entries) {
+      final file = File('$firmwareRoot/${pin.key}');
+      expect(
+        sha256.convert(await file.readAsBytes()).toString(),
+        pin.value,
+        reason: 'Update identity runner pin changed for ${pin.key}',
+      );
+    }
+  }, skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false);
+
   test(
     'credential installation revision 3 selects both C8.8 role images',
     () async {

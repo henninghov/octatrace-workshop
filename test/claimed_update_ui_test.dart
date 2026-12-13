@@ -71,14 +71,19 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
-  for (final withRegistry in [true, false]) {
+  for (final (withRegistry, recovered) in [
+    (true, false),
+    (false, false),
+    (true, true),
+  ]) {
     testWidgets(
-      'qualified image picker and interrupted update review with registry=$withRegistry',
+      'qualified image picker and interrupted review registry=$withRegistry recovered=$recovered',
       (t) async {
         final gateway = fixture.Gateway();
         final runner = fixture.Runner();
         final store = UpdateStore(keepReservation: true);
         final registry = withRegistry ? fixture.UpdateRegistry() : null;
+        var observedSource = fixture.oldSource;
         final definition = BenchDefinition.fromSnapshot(
           File(BenchDefinition.inspectionAsset).readAsStringSync(),
         );
@@ -104,14 +109,23 @@ void main() {
                 workshopFingerprint: () async => 'f' * 64,
                 prove: (account, selection, definition) async => {
                   ...selection,
-                  'build': selection['source'] ?? fixture.oldSource,
+                  'build': selection['source'] ?? observedSource,
                   'state': 'ready',
                   'busy': false,
                   'failed': false,
-                  'boot': (selection['source'] == null ? 'a' : 'b') * 32,
+                  'boot':
+                      ((selection['source'] ?? observedSource) ==
+                              fixture.oldSource
+                          ? 'a'
+                          : 'b') *
+                      32,
                   'challenge':
                       selection['challenge'] ??
-                      (selection['source'] == null ? 'c' : 'e') * 64,
+                      ((selection['source'] ?? observedSource) ==
+                                  fixture.oldSource
+                              ? 'c'
+                              : 'e') *
+                          64,
                   'signature': 'd' * 128,
                 },
               ),
@@ -151,8 +165,23 @@ void main() {
         expect(find.textContaining(fixture.artifact), findsOneWidget);
         await tap(find.text('Confirm firmware update'));
         runner.mode = 'app';
-        await tap(find.text('Verify installed firmware and resolve update'));
-        if (registry != null) {
+        if (recovered) {
+          observedSource = '9' * 64;
+          runner.buildSource = observedSource;
+          await tap(
+            find.text('Verify recovered firmware and close prior update'),
+          );
+          expect(
+            find.textContaining('Recovered firmware verified over USB.'),
+            findsOneWidget,
+          );
+          await tap(find.text('Update report'));
+          expect(find.text('Verified recovery firmware'), findsOneWidget);
+          expect(registry!.confirmations, isEmpty);
+          await tap(find.text('Start another firmware update'));
+          expect(find.text('Qualified firmware image'), findsOneWidget);
+        } else if (registry != null) {
+          await tap(find.text('Verify installed firmware and resolve update'));
           expect(
             find.text(
               'Firmware verified on the device. Registry confirmation is pending.',
@@ -165,6 +194,7 @@ void main() {
           expect(find.text('The device registry is updated.'), findsOneWidget);
           expect(find.textContaining('open Test bench'), findsNothing);
         } else {
+          await tap(find.text('Verify installed firmware and resolve update'));
           expect(
             find.textContaining('The interrupted update is saved.'),
             findsOneWidget,
@@ -267,13 +297,23 @@ void main() {
         await t.tap(find.text('Review firmware update'));
         await t.pumpAndSettle();
         expect(find.text('Confirm CORE firmware update'), findsOneWidget);
+        expect(find.text('From'), findsOneWidget);
+        expect(find.text('To'), findsOneWidget);
         expect(
-          find.textContaining(
-            'CORE build ${runner.buildSource.substring(0, 8)}',
+          find.text(
+            'Replace the application firmware through the USB bootloader.',
           ),
           findsOneWidget,
         );
-        await t.tap(find.text('Keep unchanged'));
+        expect(
+          t.widget<AlertDialog>(find.byType(AlertDialog)).constraints!.maxWidth,
+          560,
+        );
+        expect(
+          find.text('0.4.0 · ${runner.buildSource.substring(0, 8)}'),
+          findsOneWidget,
+        );
+        await t.tap(find.text('Cancel'));
         await t.pumpAndSettle();
         expect(runner.commands, ['inventory']);
         await t.tap(find.text('Review firmware update'));
@@ -538,7 +578,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Confirm LINK firmware update'), findsOneWidget);
     expect(
-      find.textContaining('LINK build ${runner.buildSource.substring(0, 8)}'),
+      find.text('0.4.0 · ${runner.buildSource.substring(0, 8)}'),
       findsOneWidget,
     );
     await t.tap(find.text('Confirm firmware update'));
