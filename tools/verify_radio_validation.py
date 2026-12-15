@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-MANIFEST_SHA256 = 'e9849d8390920ae558523b579ca32ae9c6436b33b4e68587772a934ff4af6eae'
+MANIFEST_SHA256 = '6cdea2adc106af591203cf81a64a0ba2316915aebf597a093c6e63a19c80ff59'
 
 
 def sha(data):

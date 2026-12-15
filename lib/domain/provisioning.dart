@@ -65,10 +65,11 @@ final class StoragePreparation {
     : status = data['status'] as String,
       profile = data['profile'] as Json,
       serial = data['serial'] as String,
+      boot = data['boot'] as String,
       token = data['inspection_token'] as String? {
     if ((control && data['area'] != 'control') ||
         !{'ready', 'preserved', 'required'}.contains(status) ||
-        !hexId(data['boot'] as String, 32) ||
+        !hexId(boot, 32) ||
         data['role'] != (attempt['role'] ?? 'Link') ||
         [
           'request_id',
@@ -91,7 +92,7 @@ final class StoragePreparation {
     }
   }
   final bool control;
-  final String status, serial;
+  final String status, serial, boot;
   final Json profile;
   final String? token;
   bool get required => status == 'required';

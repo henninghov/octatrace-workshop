@@ -113,6 +113,7 @@ class ReworkUiRunner extends p.SetupRunner implements FactoryCoreReworkRunner {
     }
     final approved = await confirm({
       'ownership_epoch': 2,
+      if (!legacyRecovery) 'phase': 1,
       'storage_sha256': '11' * 32,
       'review_token': '22' * 32,
       'review': '33' * 298,
@@ -159,7 +160,7 @@ class LinkReworkUiRunner extends p.SetupRunner
 
 class LinkResetUiRunner extends ReworkUiRunner
     implements FactoryLinkReworkRunner {
-  LinkResetUiRunner() : super(legacyRecovery: true);
+  LinkResetUiRunner({super.legacyRecovery = true});
 
   @override
   Future<Json> runLinkRework(
@@ -746,6 +747,92 @@ void main() {
       expect(backend.sentEpochPages, ['88' * 32, '99' * 32]);
       expect(backend.owner, isNull);
       expect(c.message, contains('LINK rework verified'));
+    },
+  );
+
+  testWidgets(
+    'healthy LINK reset accepts later generations and rejects stale phases',
+    (t) async {
+      c.dispose();
+      final backend = ReworkUiGateway()
+        ..reworkFixture = true
+        ..serial = 'D000000000042'
+        ..owner = f.account;
+      backend.backend
+        ..role = 'Link'
+        ..state = 'ready';
+      final runner = LinkResetUiRunner(legacyRecovery: false);
+      gateway = backend;
+      c = WorkshopController(
+        gateway,
+        base.Runner(),
+        MemoryEvidence(),
+        provisioner: runner,
+      );
+      await base.signIn(c);
+      var approvals = 0;
+      Future<void> run(int generation, int phase) async {
+        final registry = await backend.load();
+        runner.reviewOverrides = {
+          'phase': phase,
+          'ownership_epoch': generation,
+        };
+        await c.reworkDevelopmentDevice(
+          registry.devices.single,
+          registry.articles.single,
+          p.target,
+          p.build,
+          (review) async {
+            approvals++;
+            expect(review['ownership_epoch'], generation);
+            return true;
+          },
+        );
+      }
+
+      await run(3, 2);
+      expect(c.message, contains('reset stage differs'));
+      expect(approvals, 0);
+      await run(3, 4);
+      expect(c.message, contains('does not permit first-time D001 recovery'));
+      expect(approvals, 0);
+      for (final generation in [3, 4]) {
+        backend.owner = f.account;
+        backend.actions.clear();
+        await run(generation, 1);
+        expect(backend.actions, [
+          'prepare_link_rework',
+          'hold_link_rework',
+          'release_link_rework',
+          'verify_link_rework_restart',
+          'finish_link_rework',
+        ]);
+        expect(backend.sentEpochPages, isNull);
+        expect(backend.owner, isNull);
+      }
+      backend
+        ..deviceState = 'rework_pending'
+        ..owner = f.account
+        ..active = {
+          'request_id': f.request,
+          'source': p.build.source,
+          'released': true,
+          'verified': false,
+        };
+      backend.actions.clear();
+      await run(5, 1);
+      expect(backend.actions, ['active_link_rework']);
+      expect(approvals, 2);
+      await run(5, 2);
+      expect(approvals, 3);
+      expect(backend.actions, [
+        'active_link_rework',
+        'active_link_rework',
+        'release_link_rework',
+        'verify_link_rework_restart',
+        'finish_link_rework',
+      ]);
+      expect(backend.owner, isNull);
     },
   );
 

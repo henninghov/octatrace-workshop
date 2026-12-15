@@ -189,11 +189,12 @@ void main() {
   );
 
   test(
-    'factory inspection and installation pins match the firmware checkout',
+    'factory, CORE readback and installation pins match the firmware checkout',
     () async {
       for (final asset in [
         BenchDefinition.factoryAuthorityAsset,
-        BenchDefinition.installationV3Asset,
+        BenchDefinition.coreSetupReadbackAsset,
+        BenchDefinition.installationV6Asset,
       ]) {
         final guide = BenchDefinition.fromSnapshot(
           await rootBundle.loadString(asset),
@@ -212,6 +213,22 @@ void main() {
     skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false,
   );
 
+  test(
+    'update identity preserves the earlier guide and checks reset pages',
+    () async {
+      final previous = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString('assets/bench/update-identity.v1.json'),
+      );
+      final current = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
+      );
+      expect(previous.guide['revision'], 1);
+      expect(current.guide['revision'], 4);
+      expect(current.runnerFiles, contains('tools/core_rework_layout.py'));
+      expect(current.runnerFiles, contains('tools/peer_layout_manifest.py'));
+    },
+  );
+
   test('update identity pins match the firmware checkout', () async {
     final guide = BenchDefinition.fromSnapshot(
       await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
@@ -225,6 +242,105 @@ void main() {
       );
     }
   }, skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false);
+
+  test(
+    'records from before the CORE polling change retain their original pins',
+    () async {
+      for (final entry in {
+        'assets/bench/update-identity.v3.json': 3,
+        'assets/bench/c883-factory-authority-inspection.v4.json': 4,
+        'assets/bench/c8851-core-setup-readback.v2.json': 2,
+        BenchDefinition.installationV5Asset: 5,
+      }.entries) {
+        final old = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(entry.key),
+        );
+        expect(old.guide['revision'], entry.value);
+        expect(old.isFactoryAuthorityInspection, entry.value == 4);
+        expect(old.observesCoreSetup, entry.value == 2);
+        expect(
+          old.runnerFiles['tools/bench.py'],
+          '7ca5b24e2b894a73b892602e7a48009606d766bc049f57dd6c58aaeea915662c',
+        );
+        expect(
+          old.runnerFiles['tools/provision.py'],
+          '252b49a69d2cdcb95d74520c4149a4ba3126f81589b0bf2054eada0c02a29c77',
+        );
+      }
+    },
+  );
+
+  test(
+    'Build 77 inspection, identity and installation records still open',
+    () async {
+      for (final entry in {
+        'assets/bench/update-identity.v2.json': 2,
+        'assets/bench/c883-factory-authority-inspection.v3.json': 3,
+        BenchDefinition.installationV4Asset: 4,
+      }.entries) {
+        final snapshot = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(entry.key),
+        );
+        expect(snapshot.guide['revision'], entry.value);
+        expect(snapshot.isFactoryAuthorityInspection, entry.value == 3);
+      }
+    },
+  );
+
+  test(
+    'inspection and installation pin the same regular T114 builds',
+    () async {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.installationV6Asset),
+      );
+      expect(guide.guide['key'], 'c823-credential-installation-device');
+      expect(guide.guide['revision'], 6);
+      final current = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.factoryAuthorityAsset),
+      );
+      expect(current.guide['revision'], 5);
+      expect(current.isFactoryAuthorityInspection, isTrue);
+      expect(current.builds, guide.builds);
+      final readback = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.coreSetupReadbackAsset),
+      );
+      expect(readback.guide['revision'], 3);
+      expect(readback.observesCoreSetup, isTrue);
+      expect(
+        readback.builds.single,
+        guide.builds.singleWhere((b) => b.role == 'Core'),
+      );
+      expect(
+        readback.guide['steps'][3]['action'],
+        contains('Poll immediately'),
+      );
+      for (final file in [
+        'tools/authority_inspection.py',
+        'tools/bench.py',
+        'tools/provision.py',
+      ]) {
+        expect(readback.runnerFiles[file], isNotNull);
+        expect(readback.runnerFiles[file], current.runnerFiles[file]);
+      }
+      final previous = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(
+          'assets/bench/c883-factory-authority-inspection.v2.json',
+        ),
+      );
+      expect(previous.isFactoryAuthorityInspection, isTrue);
+      expect(previous.guide['revision'], 2);
+      expect(guide.checksCredentialAfterRestart, isTrue);
+      expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
+      expect(guide.builds.map((build) => build.version).toSet(), {'0.4.3'});
+      expect(guide.builds.map((build) => build.source).toSet(), {
+        '1e70c213d5415b7ed26201e32e0986e43d90358564e63c2c077d99765d7f0717',
+      });
+      expect(guide.builds.map((build) => build.artifact), [
+        'e3dea8fb56b3a656d67fb4e4cd62510591a3899e47fdf08a991fcf0f5c5e7736',
+        'e35f9d96fd79140fef2aa506dfc22af72f958575bd8e4402dea793624aad7404',
+      ]);
+    },
+  );
 
   test(
     'credential installation revision 3 selects both C8.8 role images',
@@ -1826,14 +1942,19 @@ void main() {
     var compatible = true;
     var corruptPin = false;
     var runExit = 0;
+    final reconciliationProgram = await rootBundle.loadString(
+      'assets/bench/factory_authority_reconciliation.py',
+    );
     ProcessProvisioningRunner runnerFor({
       Duration timeout = const Duration(seconds: 10),
       bool hang = false,
       BenchDefinition? factoryGuide,
+      String? reconciliation,
     }) => ProcessProvisioningRunner(
       root.path,
       root,
       factoryInspectionGuide: factoryGuide,
+      factoryReconciliationProgram: reconciliation,
       timeout: timeout,
       fileDigest: (f) async {
         final name = f.path.substring(root.path.length + 1);
@@ -1848,7 +1969,12 @@ void main() {
             jsonEncode({'compatible': compatible}),
           ]);
         }
-        expect(args, ['-B', '${root.path}/tools/authority_inspection.py']);
+        expect(
+          args,
+          reconciliation == null
+              ? ['-B', '${root.path}/tools/authority_inspection.py']
+              : ['-B', '-c', reconciliation, root.path],
+        );
         return Process.start('/usr/bin/python3', [
           '-c',
           'import sys;sys.stdin.read();print(sys.argv[1]);sys.exit(int(sys.argv[2]))',
@@ -1918,6 +2044,21 @@ void main() {
       await File(BenchDefinition.factoryAuthorityAsset).readAsString(),
     );
     expect((await factoryRead(c883FactoryGuide))['classification'], 'blank');
+    Future<Json> reconcile(String? program) =>
+        runnerFor(
+          factoryGuide: c883FactoryGuide,
+          reconciliation: program,
+        ).execute(
+          account: fixtures.actor,
+          command: 'factory-authority-inspection',
+          parameters: {
+            ...read.inspectionParameters(key),
+            'allow_initialized_core': true,
+          },
+        );
+    await expectLater(reconcile(null), throwsFormatException);
+    await expectLater(reconcile('changed adapter'), throwsFormatException);
+    expect((await reconcile(reconciliationProgram))['classification'], 'blank');
     corruptPin = true;
     await expectLater(
       factoryRead(c883FactoryGuide),

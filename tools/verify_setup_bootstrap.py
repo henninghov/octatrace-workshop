@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import verify_setup_bluetooth as bluetooth
 
-MANIFEST_SHA256 = '7cc3766e8762e725d1f336d00c829440a12d20059e418fc1ac9b708bd89ac917'
+MANIFEST_SHA256 = 'f923e1bf8a13e595280f36051eb2dd29afa92586b3271094d2a1f1b9646bc8db'
 
 
 def verify_credential_discovery(ref, vectors):

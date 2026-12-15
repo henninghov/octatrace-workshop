@@ -252,8 +252,8 @@ class _DeviceReworkPanelState extends State<DeviceReworkPanel> {
         const SizedBox(height: 12),
         Text(
           link
-              ? 'Read a signed review of this LINK’s setup storage and Bluetooth pairing.'
-              : 'Factory reset clears installed peers, authority and setup reports.',
+              ? 'Reset each assigned CORE first. A LINK reset clears setup records and the Bluetooth bond.'
+              : 'Factory reset clears installed peers, authority and setup reports. Sync pending reports first.',
         ),
         const SizedBox(height: 12),
         Wrap(

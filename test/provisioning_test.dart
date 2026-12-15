@@ -70,6 +70,8 @@ class SetupRunner implements ProvisioningRunner {
   Completer<Json>? heldInventory, heldInstall;
   Object? failure;
   String authorityState = 'blank', authorityBoot = '2' * 32;
+  String controlStatus = 'ready', controlBoot = '1' * 32;
+  bool initializedEmpty = false;
   Json? authoritySelection;
   bool cancelFails = false, absent = false;
   int cancels = 0;
@@ -94,11 +96,21 @@ class SetupRunner implements ProvisioningRunner {
       'inspect-control-storage',
       'prepare-control-storage',
     }.contains(command)) {
+      if (command == 'inspect-control-storage') {
+        return {
+          ...preparationJson(parameters, status: controlStatus),
+          'boot': controlBoot,
+        };
+      }
       return preparationJson(parameters);
     }
     if (command == 'factory-authority-inspection') {
       authoritySelection = parameters;
-      return {'classification': authorityState, 'boot': authorityBoot};
+      return {
+        'classification': authorityState,
+        'boot': authorityBoot,
+        if (initializedEmpty) 'initialized_empty': true,
+      };
     }
     if (command == 'install') {
       return heldInstall == null ? {'installed': true} : heldInstall!.future;
@@ -116,7 +128,7 @@ class SetupRunner implements ProvisioningRunner {
 class SetupGateway extends f.Gateway implements ProvisioningGateway {
   final begins = <String>[];
   int completes = 0;
-  String? state, hw;
+  String? state, hw, publicKey;
   String product = 'Link';
   bool completed = false, loadFails = false, deny = false;
   String? mismatch;
@@ -175,7 +187,7 @@ class SetupGateway extends f.Gateway implements ProvisioningGateway {
     'source': build.source,
     'artifact': build.artifact,
     'challenge': 'c' * 64,
-    'public_key': null,
+    'public_key': publicKey,
     'state': completed ? 'completed' : 'started',
     'report': report ?? proof(),
     ?mismatch: 'conflict',
@@ -916,6 +928,86 @@ void main() {
       'inspect-control-storage',
     ]);
   });
+  test(
+    'existing CORE resumes the saved proof after an empty-store inspection',
+    () async {
+      gateway
+        ..product = 'Core'
+        ..state = 'provisioned'
+        ..hw = hardware
+        ..publicKey = (proof()['after'] as Json)['public_key'] as String;
+      await c.refresh();
+      final coreBuild = FirmwareBuild.fromJson({
+        ...buildJson(),
+        'role': 'Core',
+      });
+      Future<void> provision(UsbTarget usb) => c.provision(
+        c.registry!.devices.single,
+        c.registry!.articles.single,
+        usb,
+        coreBuild,
+      );
+      runner.authorityState = 'existing';
+      await provision(UsbTarget.fromJson(targetJson('bootloader')));
+      final original = (await journal.pending(f.actor)).single;
+      expect(original['report'], proof());
+      expect(gateway.completes, 0);
+      expect(c.message, contains('Authority storage needs review'));
+      await c.syncEvidence();
+      expect(c.message, contains('authority inspection is missing'));
+      expect(gateway.completes, 0);
+
+      runner.initializedEmpty = true;
+      await provision(target);
+      expect(c.message, contains('inspected boot'));
+      runner
+        ..controlBoot = runner.authorityBoot
+        ..controlStatus = 'required';
+      await provision(target);
+      expect(c.message, contains('inspected boot'));
+      expect(gateway.completes, 0);
+      expect((await journal.pending(f.actor)).single, original);
+
+      runner.controlStatus = 'ready';
+      await provision(target);
+      expect(runner.authoritySelection?['allow_initialized_core'], isTrue);
+      expect(runner.commands.where((command) => command == 'install'), [
+        'install',
+      ]);
+      expect(runner.commands, isNot(contains('prepare-control-storage')));
+      expect(gateway.begins.toSet(), {requestId});
+      expect(gateway.completes, 1);
+      expect(gateway.report, original['report']);
+      expect(c.readbackSaved, isTrue);
+      expect(await journal.pending(f.actor), isEmpty);
+    },
+  );
+  test(
+    'new CORE still requires blank authority even with an empty-store result',
+    () async {
+      gateway.product = 'Core';
+      runner
+        ..authorityState = 'existing'
+        ..initializedEmpty = true;
+      await c.refresh();
+      final coreBuild = FirmwareBuild.fromJson({
+        ...buildJson(),
+        'role': 'Core',
+      });
+      await c.provision(
+        c.registry!.devices.single,
+        c.registry!.articles.single,
+        target,
+        coreBuild,
+      );
+      expect(
+        runner.authoritySelection,
+        isNot(contains('allow_initialized_core')),
+      );
+      expect(c.message, contains('Authority storage needs review'));
+      expect(gateway.completes, 0);
+    },
+  );
   test(
     'inventory distinguishes role-specific builds at the same source revision',
     () {

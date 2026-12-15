@@ -229,9 +229,7 @@ final class WorkshopController extends ChangeNotifier {
   ) =>
       gateway is FactoryCoreReworkGateway &&
       ((article.role == 'Core' && provisioner is FactoryCoreReworkRunner) ||
-          (article.role == 'Link' &&
-              device.serial == 'D000000000001' &&
-              provisioner is FactoryLinkReworkRunner)) &&
+          (article.role == 'Link' && provisioner is FactoryLinkReworkRunner)) &&
       device.revisionId == article.id &&
       device.ownerId != null &&
       {'provisioned', 'rework_pending'}.contains(device.state) &&
@@ -474,6 +472,15 @@ final class WorkshopController extends ChangeNotifier {
                       ))) {
                 throw ProvisioningFailure(
                   'The registry or page evidence does not permit first-time ${link ? 'D001' : 'D002'} recovery.',
+                );
+              }
+              // A pending hold without a release is still an initial review.
+              // Once released, only an exact device resume can authorize work.
+              if (!recovery &&
+                  (review['phase'] != (released ? 2 : 1) ||
+                      epochPages != null)) {
+                throw ProvisioningFailure(
+                  'The $role reset stage differs from the registry. Verify the device before continuing.',
                 );
               }
               final cancellation = {'confirm': false, 'review_token': token};
@@ -1287,6 +1294,10 @@ final class WorkshopController extends ChangeNotifier {
           _provisionCheckpoint(epoch);
           _stage('Checking all six authority storage pages…');
           final after = report['after'] as Json;
+          final reconcileCore =
+              article.role == 'Core' &&
+              device.state == 'provisioned' &&
+              attempt['public_key'] == after['public_key'];
           final selection = <String, dynamic>{
             for (final key in [
               'device_id',
@@ -1300,6 +1311,7 @@ final class WorkshopController extends ChangeNotifier {
               key: attempt[key],
             'role': article.role,
             'public_key': after['public_key'],
+            if (reconcileCore) 'allow_initialized_core': true,
           };
           final authority = await provisioner!.execute(
             account: account,
@@ -1307,7 +1319,11 @@ final class WorkshopController extends ChangeNotifier {
             parameters: selection,
           );
           _provisionCheckpoint(epoch);
-          if (authority['classification'] != 'blank' ||
+          final initializedEmpty =
+              reconcileCore &&
+              authority['classification'] == 'existing' &&
+              authority['initialized_empty'] == true;
+          if ((authority['classification'] != 'blank' && !initializedEmpty) ||
               !hexId(authority['boot'] as String? ?? '', 32)) {
             throw const ProvisioningFailure(
               'Authority storage needs review. Keep this board with its reservation for a factory storage review.',
@@ -1319,6 +1335,12 @@ final class WorkshopController extends ChangeNotifier {
             attempt,
             control: true,
           );
+          if (initializedEmpty &&
+              (control.boot != authority['boot'] || control.required)) {
+            throw const ProvisioningFailure(
+              'CORE control storage did not verify ready on the inspected boot. Keep the saved proof and inspect again in normal USB mode.',
+            );
+          }
           if (control.required) {
             _stage('Waiting for control storage preparation confirmation…');
             if (confirmPreparation == null ||

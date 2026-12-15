@@ -61,6 +61,9 @@ Future<void> main() async {
     firmware,
     evidenceRoot,
     factoryInspectionGuide: factoryAuthorityGuide,
+    factoryReconciliationProgram: await rootBundle.loadString(
+      'assets/bench/factory_authority_reconciliation.py',
+    ),
     updateProofProgram: await rootBundle.loadString(
       'assets/bench/claimed_update_proof.py',
     ),
@@ -134,7 +137,7 @@ Future<void> main() async {
     await rootBundle.loadString(BenchDefinition.deliveryAsset),
   );
   final installationDefinition = BenchDefinition.fromSnapshot(
-    await rootBundle.loadString(BenchDefinition.installationV3Asset),
+    await rootBundle.loadString(BenchDefinition.installationV6Asset),
   );
   final intentStopDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.intentStopAsset),

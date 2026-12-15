@@ -52,7 +52,7 @@
     },
     "setup-bootstrap": {
       "procedure.json": "3930b98e52467849f6745ffd140921a7096477afac843fcf3e18b8695adb0c17",
-      "profile.json": "bbc11ab6eab71ae53a6444e2bfdb473a91d37155171faa95952c46957b006f49",
+      "profile.json": "db8196d827d9bea8c461d631206d6bf36bfcaae30e5105517377c13c859bf037",
       "reference.py": "39d83380d94c1a73fd549e42e07ed40bb28470725a85ed33ebd04c58118b7b80",
       "signed-report.json": "bfd023cc7a4e1065726686949778bb478a33b0b11eb75cfe7ce2d5f9822ee587",
       "vectors.json": "51489e2ca51d41ce911dbf9a70c62451f1c1957e5bc165183359b804b5fbff7e",

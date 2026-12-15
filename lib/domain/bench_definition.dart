@@ -36,17 +36,27 @@ final class BenchDefinition {
   static const authorityAsset =
       'assets/bench/c852-authority-inspection.v1.json';
   static const coreSetupReadbackAsset =
-      'assets/bench/c8851-core-setup-readback.v2.json';
+      'assets/bench/c8851-core-setup-readback.v3.json';
   static const legacyCoreSetupReadbackAsset =
       'assets/bench/c8851-core-setup-readback.v1.json';
   static const coreSetupReadbackKey = 'c8851-core-setup-readback-device';
   static const coreSetupReadbackDigest =
+      'a8a000450392ac941e0756945a04d23d6d88222107049ecddb6c78db98b4d5e4';
+  static const coreSetupReadbackV2Digest =
       'd054396e6631fc7277f80171606aa2603d8f96a6109531033ac734a034edfa92';
   static const legacyCoreSetupReadbackDigest =
       '210567a46bafc88b4597c155241c03badc82171e4c8475e7e37e617b7fb6474b';
   static const factoryAuthorityAsset =
-      'assets/bench/c883-factory-authority-inspection.v1.json';
+      'assets/bench/c883-factory-authority-inspection.v5.json';
   static const factoryAuthorityDigest =
+      'dead66dc5a55dccb579179137bfe4f717ffa2d9d2c1366504df99b01106e4231';
+  static const factoryAuthorityV4Digest =
+      'f4233b4da73ea824bc7ec8bdd4c99609001258898fadd51a4fbbf26e6b7b5e51';
+  static const factoryAuthorityV3Digest =
+      '7c4e6c04d2d5b3327e52ea1a834f4a5cd179352801cc9e74e1d550e3a2bb0619';
+  static const factoryAuthorityV2Digest =
+      'e5e045072d92fcadfa57ab382983c1f0a33fe5952cfdcf18416ff8a749765d67';
+  static const legacyFactoryAuthorityDigest =
       'f4f72a0518a0fd33d94ff7c20a2c9223ec602565f337646c4be085a6f1e6bb8a';
   static const authorityPreparationAsset =
       'assets/bench/c853-authority-preparation.v1.json';
@@ -98,7 +108,7 @@ final class BenchDefinition {
       'e14d4d3aaa7310d5ac9da100e76f91a1a61309a531b3043f81d4c7d625b2f889';
   static const inspectionAsset = 'assets/bench/credential-inspection.v1.json';
   static const inspectionV2Asset = 'assets/bench/credential-inspection.v2.json';
-  static const updateIdentityAsset = 'assets/bench/update-identity.v1.json';
+  static const updateIdentityAsset = 'assets/bench/update-identity.v4.json';
   static const readinessAsset = 'assets/bench/credential-readiness.v2.json';
   static const legacyReadinessAsset =
       'assets/bench/credential-readiness.v1.json';
@@ -107,6 +117,12 @@ final class BenchDefinition {
       'assets/bench/credential-installation.v2.json';
   static const installationV3Asset =
       'assets/bench/credential-installation.v3.json';
+  static const installationV6Asset =
+      'assets/bench/credential-installation.v6.json';
+  static const installationV5Asset =
+      'assets/bench/credential-installation.v5.json';
+  static const installationV4Asset =
+      'assets/bench/credential-installation.v4.json';
   static const intentStopAsset = 'assets/bench/credential-intent-stop.v2.json';
   static const preparationAsset = 'assets/bench/credential-preparation.v2.json';
   static const legacyDigest =
@@ -118,6 +134,12 @@ final class BenchDefinition {
   static const inspectionV2Digest =
       'b128b5f3d21922a1522dcc01ae4403da3d1456da3248bf55e07bce583f5da94f';
   static const updateIdentityDigest =
+      '2cf47a8c3aa889d90ef45ef8c197999867b876e119d20a47fb7773bd0af95f0b';
+  static const updateIdentityV3Digest =
+      '21012e76e2b28df2f7f82d840adb163f63c0d05d177fd9c3b80d0a07ae9c0fb4';
+  static const updateIdentityV2Digest =
+      'eac54bec5eafcdac5c90157c0027ac9388b1e3db8ff0ad73ec6037d510672ef9';
+  static const updateIdentityV1Digest =
       'a501ad7f44e0d2e5f169c55f2b746a4cef6c83bbbf02bf1ac713f6e52b6e07d4';
 
   static const readinessDigest =
@@ -137,6 +159,12 @@ final class BenchDefinition {
       'b7ab4f4539822f7ce1a6d357730f228a9fb47754a19ec9c75c9d026db1fd6b8e';
   static const installationV3Digest =
       '8a4a5dff76b0cbb554a3d4f9854689fff9b243852eb6ba2f6d58e8b92b9b32fc';
+  static const installationV6Digest =
+      '800fe72a1de2128308209cd7945fb42415bec08f09bdec3f56f3933ae2ee403c';
+  static const installationV5Digest =
+      'c668ce629c0f747755479067849a4246673486c125fc534936538cd58c9ba56c';
+  static const installationV4Digest =
+      '51ebd1b2dc57949d4546a4acd1849242d9141e39c86df45f6847523d0da8d72c';
   static const intentStopV2Digest =
       'af1804d8c29914dc4a2ef5d7c14eeb9348667bfecd55bda372696842f77870a9';
   static const preparationV2Digest =
@@ -151,7 +179,7 @@ final class BenchDefinition {
         snapshotDigest != recoveryDigest &&
         snapshotDigest != authorityDigest &&
         !observesCoreSetup &&
-        snapshotDigest != factoryAuthorityDigest &&
+        !isFactoryAuthorityInspection &&
         snapshotDigest != reportDigest &&
         snapshotDigest != peerInspectionDigest &&
         snapshotDigest != peerStartupDigest &&
@@ -167,6 +195,9 @@ final class BenchDefinition {
         snapshotDigest != legacyDigest &&
         snapshotDigest != inspectionDigest &&
         snapshotDigest != inspectionV2Digest &&
+        snapshotDigest != updateIdentityV1Digest &&
+        snapshotDigest != updateIdentityV2Digest &&
+        snapshotDigest != updateIdentityV3Digest &&
         snapshotDigest != updateIdentityDigest &&
         snapshotDigest != readinessDigest &&
         snapshotDigest != deliveryDigest &&
@@ -176,6 +207,9 @@ final class BenchDefinition {
         snapshotDigest != readinessV2Digest &&
         snapshotDigest != installationV2Digest &&
         snapshotDigest != installationV3Digest &&
+        snapshotDigest != installationV4Digest &&
+        snapshotDigest != installationV5Digest &&
+        snapshotDigest != installationV6Digest &&
         snapshotDigest != intentStopV2Digest &&
         snapshotDigest != preparationV2Digest) {
       throw const FormatException(
@@ -188,6 +222,7 @@ final class BenchDefinition {
   final String snapshotDigest;
   bool get observesCoreSetup =>
       snapshotDigest == coreSetupReadbackDigest ||
+      snapshotDigest == coreSetupReadbackV2Digest ||
       snapshotDigest == legacyCoreSetupReadbackDigest;
   bool get observesAuthorityStartup =>
       snapshotDigest == peerStartupDigest ||
@@ -208,6 +243,10 @@ final class BenchDefinition {
 
   bool get isFactoryAuthorityInspection =>
       snapshotDigest == authorityDigest ||
+      snapshotDigest == legacyFactoryAuthorityDigest ||
+      snapshotDigest == factoryAuthorityV2Digest ||
+      snapshotDigest == factoryAuthorityV3Digest ||
+      snapshotDigest == factoryAuthorityV4Digest ||
       snapshotDigest == factoryAuthorityDigest;
   // Return a new view so edits by a caller cannot change the reviewed snapshot.
   Json get guide => jsonDecode(snapshot) as Json;

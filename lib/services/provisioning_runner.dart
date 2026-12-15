@@ -28,6 +28,7 @@ final class ProcessProvisioningRunner
     this.timeout = const Duration(seconds: 90),
     this.updateProofProgram,
     this.factoryInspectionGuide,
+    this.factoryReconciliationProgram,
     Future<Process> Function(String, List<String>)? startProcess,
     Future<String> Function(File) fileDigest = _fileDigest,
   }) : _digest = fileDigest,
@@ -44,6 +45,9 @@ final class ProcessProvisioningRunner
   final Duration timeout;
   final String? updateProofProgram;
   final BenchDefinition? factoryInspectionGuide;
+  final String? factoryReconciliationProgram;
+  static const factoryReconciliationDigest =
+      '179aa6e751525569eef8e62aaabaca3abe6e313b9935baf9893e79717a08dce8';
   final Future<Process> Function(String, List<String>) _startProcess;
   static Future<String> _fileDigest(File file) async =>
       sha256.convert(await file.readAsBytes()).toString();
@@ -1952,6 +1956,18 @@ final class ProcessProvisioningRunner
         'Update proof adapter differs from the reviewed version',
       );
     }
+    final reconcile =
+        command == 'authority-inspection' &&
+        parameters['allow_initialized_core'] == true;
+    final reconciliation = factoryReconciliationProgram;
+    if (reconcile &&
+        (reconciliation == null ||
+            sha256.convert(utf8.encode(reconciliation)).toString() !=
+                factoryReconciliationDigest)) {
+      throw const FormatException(
+        'CORE storage reconciliation adapter differs from the reviewed version',
+      );
+    }
     final authorityMaintenance = command == 'authority-preparation';
     final args = authorityMaintenance || command == 'credential-preparation'
         ? [
@@ -1988,6 +2004,8 @@ final class ProcessProvisioningRunner
             '-B',
             '$firmwareRoot/tools/${command == 'connection-recovery' ? 'connection_recovery.py' : 'connection_bench.py'}',
           ]
+        : reconcile
+        ? ['-B', '-c', reconciliation!, firmwareRoot]
         : command == 'authority-inspection' || command == 'report-inspection'
         ? [
             '-B',
