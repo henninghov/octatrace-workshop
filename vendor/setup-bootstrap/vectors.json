@@ -3,6 +3,12 @@
   "delivery": "12345678-1234-4abc-8def-0123456789ab",
   "target": "20000001-0000-4000-8000-000000000002",
   "transfer": 4660,
+  "credential_discovery": {
+    "request": 1,
+    "request_hex": "b511010020000001000040008000000000000002",
+    "response_open_hex": "b011341220000001000040008000000000000002",
+    "response_accept_hex": "b111341220000001000040008000000000000002"
+  },
   "control": [
     [
       "open_owner",

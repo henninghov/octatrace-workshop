@@ -65,10 +65,11 @@ final class StoragePreparation {
     : status = data['status'] as String,
       profile = data['profile'] as Json,
       serial = data['serial'] as String,
+      boot = data['boot'] as String,
       token = data['inspection_token'] as String? {
     if ((control && data['area'] != 'control') ||
         !{'ready', 'preserved', 'required'}.contains(status) ||
-        !hexId(data['boot'] as String, 32) ||
+        !hexId(boot, 32) ||
         data['role'] != (attempt['role'] ?? 'Link') ||
         [
           'request_id',
@@ -91,7 +92,7 @@ final class StoragePreparation {
     }
   }
   final bool control;
-  final String status, serial;
+  final String status, serial, boot;
   final Json profile;
   final String? token;
   bool get required => status == 'required';
@@ -120,6 +121,48 @@ abstract interface class ProvisioningGateway {
     required String deviceId,
     required Json report,
   });
+}
+
+abstract interface class FactoryStorageGateway {
+  Future<String> releaseFirstSetup(
+    String deviceId,
+    String review, {
+    bool reports = false,
+  });
+}
+
+abstract interface class FactoryStorageRunner {
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  });
+}
+
+abstract interface class FactoryCoreReworkGateway {
+  Future<Json> coreReworkRequest(Json request);
+}
+
+abstract interface class FactoryCoreReworkRunner {
+  Future<Json> runCoreRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  );
+}
+
+abstract interface class LinkReworkReviewRunner {
+  Future<Json> reviewLinkRework(String account, Json selection);
+}
+
+abstract interface class FactoryLinkReworkRunner {
+  Future<Json> runLinkRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  );
 }
 
 final class ProvisioningFailure implements Exception {

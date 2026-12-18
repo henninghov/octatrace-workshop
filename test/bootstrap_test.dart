@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octatrace_workshop/domain/bench_definition.dart';
+import 'package:octatrace_workshop/domain/registry.dart';
 import 'package:octatrace_workshop/main.dart' as entry;
 import 'package:octatrace_workshop/ui/workshop_app.dart';
 
@@ -37,6 +38,41 @@ void main() {
           bench.peerInspectionDefinition?.snapshotDigest,
           BenchDefinition.peerStartupDigest,
         );
+      }
+      if (const bool.fromEnvironment('VERIFY_C885_SETUP_BUNDLES')) {
+        expect(
+          bench.coreSetupReadbackDefinition?.snapshotDigest,
+          BenchDefinition.coreSetupReadbackDigest,
+        );
+      }
+      expect(controller.useFirmwareCatalogue, isTrue);
+      for (final role in ['Link', 'Core']) {
+        final article = ArticleRevision.fromJson({
+          'id': 'revision',
+          'article_id': 'article',
+          'code': role.toUpperCase(),
+          'name': role,
+          'role': role,
+          'revision': 1,
+          'case_version': '1',
+          'parts': [],
+        });
+        final device = DeviceRecord.fromJson({
+          'id': 'synthetic-device',
+          'serial': 'D000000000001',
+          'article_revision_id': article.id,
+          'provisioning_state': 'provisioned',
+        });
+        final update = controller.claimedUpdateFactory!(
+          'test-account',
+          device,
+          article,
+          () => true,
+        );
+        expect(update.usesCatalogue, isTrue);
+        expect(update.guide['revision'], 1);
+        expect(update.guide.containsKey('after_source'), isFalse);
+        expect(update.guide.containsKey('after_artifact'), isFalse);
       }
       await tester.runAsync(() async {
         controller.dispose();

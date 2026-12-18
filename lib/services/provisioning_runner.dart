@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../domain/bench_definition.dart';
+import '../domain/claimed_update.dart' show firmwareUpdateProofDigest;
 import '../domain/bench_session.dart';
 import '../domain/factory_enrollment.dart';
 import '../domain/ports.dart';
@@ -14,13 +15,20 @@ import '../domain/provisioning.dart';
 import '../domain/registry.dart';
 
 /// Thin process adapter; firmware owns USB, crypto, install guards and journal.
-final class ProcessProvisioningRunner implements ProvisioningRunner {
+final class ProcessProvisioningRunner
+    implements
+        ProvisioningRunner,
+        FactoryStorageRunner,
+        FactoryCoreReworkRunner,
+        FactoryLinkReworkRunner,
+        LinkReworkReviewRunner {
   ProcessProvisioningRunner(
     this.firmwareRoot,
     this.evidenceRoot, {
     this.timeout = const Duration(seconds: 90),
     this.updateProofProgram,
     this.factoryInspectionGuide,
+    this.factoryReconciliationProgram,
     Future<Process> Function(String, List<String>)? startProcess,
     Future<String> Function(File) fileDigest = _fileDigest,
   }) : _digest = fileDigest,
@@ -37,6 +45,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
   final Duration timeout;
   final String? updateProofProgram;
   final BenchDefinition? factoryInspectionGuide;
+  final String? factoryReconciliationProgram;
+  static const factoryReconciliationDigest =
+      '179aa6e751525569eef8e62aaabaca3abe6e313b9935baf9893e79717a08dce8';
   final Future<Process> Function(String, List<String>) _startProcess;
   static Future<String> _fileDigest(File file) async =>
       sha256.convert(await file.readAsBytes()).toString();
@@ -103,8 +114,158 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     }
   }
 
+  @override
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  }) async {
+    final setupPins = {
+      'tools/first_setup.py':
+          '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+      'contracts/first-setup/v1.json':
+          'df23a9908d25da1c553f422cc160e1fb3d98d094138f5dfc646e6b66227fa3c7',
+      if (reports) ...{
+        'tools/report_activation.py':
+            'ca5bf0cdb7344aae21c2e650b876d54ff09d42fb8c6456736daa28b09e173e7f',
+        'contracts/first-setup/report-activation-v1.json':
+            '65229107bd038ea381a9c352f557d82232d87bc116f5242f760b61c9febbb400',
+      },
+    };
+    final role = selection['role'], source = selection['source'];
+    if (role is! String ||
+        !{'Link', 'Core'}.contains(role) ||
+        source is! String ||
+        !hexId(source, 64)) {
+      throw const ProvisioningFailure('Choose the matching firmware build.');
+    }
+    final manifest = File(
+      '$firmwareRoot/build/firmware/${role.toLowerCase()}/$source/manifest.json',
+    );
+    final data = jsonDecode(await manifest.readAsString());
+    final files = data is Json ? data['source_files'] : null;
+    if (files is! Json ||
+        setupPins.entries.any((entry) => files[entry.key] != entry.value)) {
+      throw reports
+          ? const ProvisioningFailure(
+              'This firmware build does not support report storage activation. Select a compatible qualified build.',
+            )
+          : const ProvisioningFailure(
+              'This firmware build does not support first-setup storage. Select a compatible qualified build.',
+            );
+    }
+    return _execute(
+      account,
+      reports ? 'report-activation' : 'first-setup',
+      {'selection': selection, 'attempt_id': attemptId},
+      setupPins,
+      null,
+      confirm,
+    );
+  }
+
   Future<bool> supportsAuthorityInspection(BenchDefinition guide) =>
       _supportsStorageInspection(guide, report: false);
+
+  @override
+  Future<Json> runCoreRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  ) async {
+    const pins = {
+      'tools/core_rework.py':
+          'c76875dc6b830c669d9945d3ab6436d0df59cc3c71a0d8f34a404a864a163c7e',
+      'tools/first_setup.py':
+          '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+    };
+    final selection = input['selection'];
+    if (selection is! Json ||
+        selection['role'] != 'Core' ||
+        selection['source'] is! String ||
+        !hexId(selection['source'], 64) ||
+        !factoryUuid(input['attempt_id']) ||
+        !factoryUuid(input['rework_id']) ||
+        input['verify'] != (confirm == null)) {
+      throw const ProvisioningFailure(
+        'Choose a matching CORE rework operation.',
+      );
+    }
+    final source = selection['source'];
+    final manifest = jsonDecode(
+      await File('$firmwareRoot/build/firmware/core/$source/manifest.json')
+          .readAsString(),
+    );
+    final files = manifest is Json ? manifest['source_files'] : null;
+    final reservation = manifest is Json
+        ? manifest['core_rework_reservation']
+        : null;
+    if (files is! Json ||
+        reservation is! Json ||
+        reservation['scope'] != 'signed_reset_epoch' ||
+        pins.entries.any((pin) => files[pin.key] != pin.value)) {
+      throw const ProvisioningFailure(
+        'Select the matching CORE firmware with signed reset support.',
+      );
+    }
+    return _execute(account, 'core-rework', input, pins, null, confirm);
+  }
+
+  @override
+  Future<Json> runLinkRework(
+    String account,
+    Json input,
+    Future<Json> Function(Json review)? confirm,
+  ) async {
+    const pins = {
+      ...linkReworkReviewPins,
+      'tools/link_rework_reset.py':
+          'b9e57103c2f536830be6889d46a001f85cbcab3157b15c6622f023ca737e75c6',
+    };
+    final selection = input['selection'];
+    if (selection is! Json ||
+        selection['role'] != 'Link' ||
+        selection['source'] is! String ||
+        !hexId(selection['source'], 64) ||
+        !factoryUuid(input['attempt_id']) ||
+        !factoryUuid(input['rework_id']) ||
+        input['verify'] != (confirm == null)) {
+      throw const ProvisioningFailure(
+        'Choose a matching LINK rework operation.',
+      );
+    }
+    final source = selection['source'];
+    final manifest = jsonDecode(
+      await File('$firmwareRoot/build/firmware/link/$source/manifest.json')
+          .readAsString(),
+    );
+    final files = manifest is Json ? manifest['source_files'] : null;
+    final reset = manifest is Json ? manifest['link_rework_reset'] : null;
+    if (files is! Json ||
+        reset is! Json ||
+        reset['version'] != 1 ||
+        reset['mode'] != 'signed' ||
+        pins.entries.any((pin) => files[pin.key] != pin.value)) {
+      throw const ProvisioningFailure(
+        'Select the matching LINK firmware with signed reset support.',
+      );
+    }
+    return _execute(account, 'link-rework-reset', input, pins, null, confirm);
+  }
+
+  @override
+  Future<Json> reviewLinkRework(String account, Json selection) =>
+      _execute(account, 'link-rework-review', selection, linkReworkReviewPins);
+  static const linkReworkReviewPins = {
+    'tools/link_rework_review.py':
+        'cbbb1d742d26253b4c616880fe5a226c0356dd54a93b996bdabac188dc3461fe',
+    'tools/first_setup.py':
+        '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+    'tools/core_rework.py':
+        'c76875dc6b830c669d9945d3ab6436d0df59cc3c71a0d8f34a404a864a163c7e',
+  };
 
   Future<bool> supportsReportInspection(BenchDefinition guide) =>
       _supportsStorageInspection(guide, report: true);
@@ -127,7 +288,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     bool peer = false,
   }) async {
     final startup = peer && guide.observesAuthorityStartup;
+    final coreSetup = !peer && !report && guide.observesCoreSetup;
     if (!startup &&
+        !coreSetup &&
         guide.snapshotDigest !=
             (peer
                 ? BenchDefinition.peerInspectionDigest
@@ -147,6 +310,8 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
                 ? 'authority_startup'
                 : peer
                 ? 'peer_inspection'
+                : coreSetup
+                ? 'core_setup_readback'
                 : 'authority_inspection'}.py',
             '--check-image',
             if (report) '--report',
@@ -711,7 +876,8 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     String publicKey, {
     void Function(Json)? onDiagnostic,
   }) async {
-    if (read.definition.snapshotDigest != BenchDefinition.authorityDigest) {
+    if (read.definition.snapshotDigest != BenchDefinition.authorityDigest &&
+        !read.definition.observesCoreSetup) {
       throw const BenchBlocked('Select the reviewed authority inspection.');
     }
     return _readAuthority(
@@ -728,9 +894,10 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     BenchDefinition guide,
     void Function(Json)? onDiagnostic,
   ) async {
+    final coreSetup = guide.observesCoreSetup;
     final result = await _execute(
       account,
-      'authority-inspection',
+      coreSetup ? 'core-setup-readback' : 'authority-inspection',
       selection,
       guide.runnerFiles,
       onDiagnostic,
@@ -763,7 +930,10 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           summary['classification'] == state &&
           jsonEncode(summary['banks']) ==
               jsonEncode(banks.map((bank) => states[bank]).toList()) &&
-          summary['definition'] == 'c852-authority-inspection.v1' &&
+          summary['definition'] ==
+              (coreSetup
+                  ? 'c8851-core-setup-readback.v1'
+                  : 'c852-authority-inspection.v1') &&
           summary['revision'] == 1 &&
           summary['outcome'] == 'passed' &&
           summary['role'] == selection['role'] &&
@@ -789,13 +959,47 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
                 scan['state'] == first['state'] &&
                 jsonEncode(scan['banks']) == jsonEncode(banks) &&
                 scan['sha256'] == summary['sha256'],
-          )) {
+          ) &&
+          (!coreSetup || _matchesCoreSetup(selection, summary, rows))) {
         return {...summary, ...result};
       }
     }
     throw const ProvisioningFailure(
       'Authority storage reads did not confirm one stable result for this board.',
     );
+  }
+
+  bool _matchesCoreSetup(Json selection, Json summary, List rows) {
+    final setup = summary['setup'];
+    if (setup is! Json ||
+        selection['role'] != 'Core' ||
+        summary['classification'] != 'existing' ||
+        setup['state'] != 'ready' ||
+        setup['core'] !=
+            (selection['device_id'] as String).replaceAll('-', '')) {
+      return false;
+    }
+    return [rows[1], rows[2]].every((row) {
+      final readback = row['setup'];
+      return readback is Json &&
+          readback['type'] == 'core_setup_readback' &&
+          readback['readback_version'] == 1 &&
+          readback['inspection'] == row['frame']['request'] &&
+          readback['role'] == selection['role'] &&
+          readback['hardware'] == selection['hardware'] &&
+          readback['build'] == selection['source'] &&
+          readback['boot'] == summary['boot'] &&
+          const [
+            'state',
+            'core',
+            'link',
+            'journal_generation',
+            'grant_revision',
+            'core_ownership_sha256',
+            'link_ownership_sha256',
+            'grant_sha256',
+          ].every((key) => setup[key] != null && readback[key] == setup[key]);
+    });
   }
 
   Future<Json> readReport(
@@ -1652,7 +1856,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
         proof['busy'] != false ||
         proof['failed'] != false ||
         proof['role'] != selection['role'] ||
-        proof['build'] != selection['source'] ||
+        !hexId(proof['build'] as String? ?? '', 64) ||
+        (selection['source'] != null &&
+            proof['build'] != selection['source']) ||
         proof['hardware'] != selection['hardware'] ||
         proof['public_key'] != selection['public_key'] ||
         proof['device_id'] != selection['device_id'] ||
@@ -1661,7 +1867,9 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
         proof['article_revision_id'] != selection['article_revision_id'] ||
         !hexId(proof['boot'] as String? ?? '', 32) ||
         !hexId(proof['challenge'] as String? ?? '', 64) ||
-        !hexId(proof['signature'] as String? ?? '', 128)) {
+        !hexId(proof['signature'] as String? ?? '', 128) ||
+        (selection['challenge'] != null &&
+            proof['challenge'] != selection['challenge'])) {
       throw const ProvisioningFailure('Update identity proof does not match.');
     }
     return proof;
@@ -1673,10 +1881,14 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     required String command,
     Json parameters = const {},
   }) async {
+    if (command == 'link-rework-reset') {
+      throw const ProvisioningFailure(
+        'Use the signed LINK factory reset flow.',
+      );
+    }
     if (command == 'factory-authority-inspection') {
       final guide = factoryInspectionGuide;
-      if (guide == null ||
-          guide.snapshotDigest != BenchDefinition.authorityDigest) {
+      if (guide == null || !guide.isFactoryAuthorityInspection) {
         throw const ProvisioningFailure(
           'Factory authority inspection is unavailable.',
         );
@@ -1712,6 +1924,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           'credential-readiness',
           'startup-diagnostics',
           'authority-inspection',
+          'core-setup-readback',
           'report-inspection',
           'peer-inspection',
           'authority-startup',
@@ -1723,6 +1936,11 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
           'crypto-keys',
           'credential-delivery',
           'credential-installation',
+          'first-setup',
+          'core-rework',
+          'link-rework-reset',
+          'link-rework-review',
+          'report-activation',
           'credential-preparation',
           'authority-preparation',
           'update-proof',
@@ -1733,9 +1951,21 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     if (command == 'update-proof' &&
         (program == null ||
             sha256.convert(utf8.encode(program)).toString() !=
-                'ee9e0ce34d7dea32bc961140917075f0000a87aae09e4e408790c4f2060982ba')) {
+                firmwareUpdateProofDigest)) {
       throw const FormatException(
         'Update proof adapter differs from the reviewed version',
+      );
+    }
+    final reconcile =
+        command == 'authority-inspection' &&
+        parameters['allow_initialized_core'] == true;
+    final reconciliation = factoryReconciliationProgram;
+    if (reconcile &&
+        (reconciliation == null ||
+            sha256.convert(utf8.encode(reconciliation)).toString() !=
+                factoryReconciliationDigest)) {
+      throw const FormatException(
+        'CORE storage reconciliation adapter differs from the reviewed version',
       );
     }
     final authorityMaintenance = command == 'authority-preparation';
@@ -1748,13 +1978,21 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
-        : command == 'credential-installation'
+        : const {
+            'first-setup',
+            'core-rework',
+            'link-rework-reset',
+            'report-activation',
+            'credential-installation',
+          }.contains(command)
         ? [
             '-B',
-            '$firmwareRoot/tools/credential_installation.py',
+            '$firmwareRoot/tools/${command.replaceAll('-', '_')}.py',
             '--evidence-root',
             '${evidenceRoot.path}/$account/usb',
           ]
+        : command == 'link-rework-review'
+        ? ['-B', '$firmwareRoot/tools/link_rework_review.py']
         : command == 'credential-delivery'
         ? ['-B', '$firmwareRoot/tools/credential_delivery.py']
         : command == 'peer-inspection'
@@ -1766,12 +2004,16 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
             '-B',
             '$firmwareRoot/tools/${command == 'connection-recovery' ? 'connection_recovery.py' : 'connection_bench.py'}',
           ]
+        : reconcile
+        ? ['-B', '-c', reconciliation!, firmwareRoot]
         : command == 'authority-inspection' || command == 'report-inspection'
         ? [
             '-B',
             '$firmwareRoot/tools/authority_inspection.py',
             if (command == 'report-inspection') '--report',
           ]
+        : command == 'core-setup-readback'
+        ? ['-B', '$firmwareRoot/tools/core_setup_readback.py']
         : command == 'rtc2-observe'
         ? ['-B', '$firmwareRoot/tools/rtc2_observe.py', 'quick']
         : command == 'startup-diagnostics'
@@ -1792,6 +2034,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
     String? input;
     if (pairedCommand ||
         command == 'authority-inspection' ||
+        command == 'core-setup-readback' ||
         command == 'report-inspection' ||
         command == 'peer-inspection' ||
         command == 'authority-startup' ||
@@ -1804,6 +2047,11 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
         command == 'credential-readiness' ||
         command == 'credential-delivery' ||
         command == 'credential-installation' ||
+        command == 'first-setup' ||
+        command == 'core-rework' ||
+        command == 'link-rework-reset' ||
+        command == 'link-rework-review' ||
+        command == 'report-activation' ||
         command == 'credential-preparation' ||
         authorityMaintenance ||
         command == 'update-proof') {
@@ -2044,10 +2292,50 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
       if (eventError != null) throw eventError!;
       if (confirmationError != null) throw confirmationError!;
       if (output[2] != 0 || inputError != null) {
+        if (command == 'link-rework-review' || command == 'link-rework-reset') {
+          final diagnostic = utf8
+              .decode(output[1] as List<int>, allowMalformed: true)
+              .trim();
+          final message = const {
+            'LINK_REWORK_REVIEW_FAILURE=3':
+                'LINK ownership-generation storage needs factory review.',
+            'LINK_REWORK_REVIEW_FAILURE=4': 'LINK ownership-generation storage could not be verified for a new reset.',
+          }[diagnostic];
+          throw ProvisioningFailure(
+            message ?? 'LINK rework stopped. Check the board in normal USB mode and select its installed firmware.',
+          );
+        }
+        if (command == 'core-rework') {
+          final diagnostic = utf8.decode(
+            output[1] as List<int>,
+            allowMalformed: true,
+          );
+          final match = RegExp(r'^CORE_REWORK_REVIEW_FAILURE=([1-8])$')
+              .firstMatch(diagnostic.trim());
+          final message = const {
+            '1': 'CORE could not verify its original factory credential and key.',
+            '2': 'CORE could not read its ownership-generation storage.',
+            '3': 'CORE ownership-generation storage needs factory review.',
+            '4': 'CORE ownership generation does not match this reset attempt.',
+            '5': 'CORE could not read and hash the setup storage for review.',
+            '6': 'CORE could not generate fresh randomness for the review.',
+            '7': 'CORE could not sign the reset review with its factory key.',
+            '8': 'CORE setup storage could not be verified after restart.',
+          }[match?.group(1)];
+          throw ProvisioningFailure(
+            message ?? 'CORE reset verification stopped. Keep the saved attempt and check the device in normal USB mode.',
+          );
+        }
+        if (command == 'report-activation') {
+          throw const ProvisioningFailure(
+            'Report storage activation stopped. Keep the saved attempt and check storage before retrying in normal USB mode.',
+          );
+        }
         if (command == 'identity' ||
             command == 'credential-inspection' ||
             command == 'credential-readiness' ||
             command == 'authority-inspection' ||
+            command == 'core-setup-readback' ||
             command == 'report-inspection' ||
             command == 'peer-inspection' ||
             command == 'authority-startup' ||
@@ -2111,6 +2399,7 @@ final class ProcessProvisioningRunner implements ProvisioningRunner {
       final decoded = utf8.decode(output[0] as List<int>);
       if (command == 'rtc2-observe' ||
           command == 'authority-inspection' ||
+          command == 'core-setup-readback' ||
           command == 'report-inspection' ||
           command == 'peer-inspection' ||
           command == 'authority-startup' ||

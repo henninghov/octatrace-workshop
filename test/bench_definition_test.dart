@@ -24,6 +24,340 @@ void main() {
     definition = BenchDefinition.fromSnapshot(snapshot);
   });
 
+  final firmwareRoot = Platform.environment['WORKSHOP_FIRMWARE_ROOT'] ?? '';
+  test(
+    'first-setup adapter requires the pinned image and forwards the one review',
+    () async {
+      final root = await Directory.systemTemp.createTemp('first-setup-runner-');
+      addTearDown(() => root.delete(recursive: true));
+      for (final lock in [
+        'usb-provisioning.lock.json',
+        'control-storage.lock.json',
+      ]) {
+        await File('vendor/$lock').copy('${root.path}/$lock');
+      }
+      const pins = {
+        ...ProcessProvisioningRunner.pins,
+        ...ProcessProvisioningRunner.controlPins,
+        'tools/first_setup.py':
+            '99369b560397a18fd5698757d1cef3ee1f648d62a49869e4ae8be749a4f16671',
+        'contracts/first-setup/v1.json':
+            'df23a9908d25da1c553f422cc160e1fb3d98d094138f5dfc646e6b66227fa3c7',
+        'tools/report_activation.py':
+            'ca5bf0cdb7344aae21c2e650b876d54ff09d42fb8c6456736daa28b09e173e7f',
+        'contracts/first-setup/report-activation-v1.json':
+            '65229107bd038ea381a9c352f557d82232d87bc116f5242f760b61c9febbb400',
+      };
+      final manifest = File(
+        '${root.path}/build/firmware/link/${'a' * 64}/manifest.json',
+      );
+      await manifest.parent.create(recursive: true);
+      final selection = {'role': 'Link', 'source': 'a' * 64};
+      final review = {'review_token': 'b' * 64, 'review': 'c' * 596};
+      final result = {
+        'attempt_id': usb.requestId,
+        'cancelled': true,
+        'passed': false,
+      };
+      var launches = 0;
+      var script = 'first_setup';
+      var denied = false;
+      final runner = ProcessProvisioningRunner(
+        root.path,
+        root,
+        fileDigest: (file) async =>
+            pins[file.path.substring(root.path.length + 1)]!,
+        startProcess: (_, args) {
+          launches++;
+          expect(args, [
+            '-B',
+            '${root.path}/tools/$script.py',
+            '--evidence-root',
+            '${root.path}/${fixtures.actor}/usb',
+          ]);
+          if (denied) {
+            return Process.start('/usr/bin/python3', [
+              '-c',
+              'raise SystemExit(1)',
+            ]);
+          }
+          return Process.start('/usr/bin/python3', [
+            '-c',
+            'import json, sys\n'
+                'assert json.loads(sys.stdin.readline()) == json.loads(sys.argv[1])\n'
+                'print(sys.argv[2], flush=True)\n'
+                'assert json.loads(sys.stdin.readline()) == json.loads(sys.argv[3])\n'
+                'print(sys.argv[4], flush=True)\n',
+            jsonEncode({'selection': selection, 'attempt_id': usb.requestId}),
+            jsonEncode({'event': 'review', 'data': review}),
+            jsonEncode({
+              'confirm': false,
+              'review_token': review['review_token'],
+            }),
+            jsonEncode({'event': 'result', 'data': result}),
+          ]);
+        },
+      );
+      Future<Json> confirm(Json value) async {
+        expect(value, review);
+        return {'confirm': false, 'review_token': value['review_token']};
+      }
+
+      await expectLater(
+        runner.initializeFirstSetup(
+          fixtures.actor,
+          {...selection, 'role': 'unknown'},
+          usb.requestId,
+          confirm,
+        ),
+        throwsA(isA<ProvisioningFailure>()),
+      );
+      for (final data in [
+        <String, Object>{},
+        {
+          'source_files': {'tools/first_setup.py': 'changed'},
+        },
+      ]) {
+        await manifest.writeAsString(jsonEncode(data));
+        await expectLater(
+          runner.initializeFirstSetup(
+            fixtures.actor,
+            selection,
+            usb.requestId,
+            confirm,
+          ),
+          throwsA(isA<ProvisioningFailure>()),
+        );
+      }
+      expect(launches, 0);
+      await manifest.writeAsString(jsonEncode({'source_files': pins}));
+      expect(
+        await runner.initializeFirstSetup(
+          fixtures.actor,
+          selection,
+          usb.requestId,
+          confirm,
+        ),
+        result,
+      );
+      expect(launches, 1);
+      final oldPins = {...pins}..remove('tools/report_activation.py');
+      await manifest.writeAsString(jsonEncode({'source_files': oldPins}));
+      await expectLater(
+        runner.initializeFirstSetup(
+          fixtures.actor,
+          selection,
+          usb.requestId,
+          confirm,
+          reports: true,
+        ),
+        throwsA(isA<ProvisioningFailure>()),
+      );
+      expect(launches, 1);
+      await manifest.writeAsString(jsonEncode({'source_files': pins}));
+      script = 'report_activation';
+      expect(
+        await runner.initializeFirstSetup(
+          fixtures.actor,
+          selection,
+          usb.requestId,
+          confirm,
+          reports: true,
+        ),
+        result,
+      );
+      expect(launches, 2);
+      denied = true;
+      await expectLater(
+        runner.initializeFirstSetup(
+          fixtures.actor,
+          selection,
+          usb.requestId,
+          confirm,
+          reports: true,
+        ),
+        throwsA(
+          isA<ProvisioningFailure>().having(
+            (failure) => failure.message,
+            'message',
+            contains('check storage before retrying in normal USB mode'),
+          ),
+        ),
+      );
+      expect(launches, 3);
+    },
+  );
+
+  test(
+    'factory, CORE readback and installation pins match the firmware checkout',
+    () async {
+      for (final asset in [
+        BenchDefinition.factoryAuthorityAsset,
+        BenchDefinition.coreSetupReadbackAsset,
+        BenchDefinition.installationV6Asset,
+      ]) {
+        final guide = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(asset),
+        );
+        for (final pin in guide.runnerFiles.entries) {
+          final file = File('$firmwareRoot/${pin.key}');
+          expect(await file.exists(), isTrue, reason: 'Missing ${pin.key}');
+          expect(
+            sha256.convert(await file.readAsBytes()).toString(),
+            pin.value,
+            reason: '$asset: runner pin changed for ${pin.key}',
+          );
+        }
+      }
+    },
+    skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false,
+  );
+
+  test(
+    'update identity preserves the earlier guide and checks reset pages',
+    () async {
+      final previous = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString('assets/bench/update-identity.v1.json'),
+      );
+      final current = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
+      );
+      expect(previous.guide['revision'], 1);
+      expect(current.guide['revision'], 4);
+      expect(current.runnerFiles, contains('tools/core_rework_layout.py'));
+      expect(current.runnerFiles, contains('tools/peer_layout_manifest.py'));
+    },
+  );
+
+  test('update identity pins match the firmware checkout', () async {
+    final guide = BenchDefinition.fromSnapshot(
+      await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
+    );
+    for (final pin in guide.runnerFiles.entries) {
+      final file = File('$firmwareRoot/${pin.key}');
+      expect(
+        sha256.convert(await file.readAsBytes()).toString(),
+        pin.value,
+        reason: 'Update identity runner pin changed for ${pin.key}',
+      );
+    }
+  }, skip: firmwareRoot.isEmpty ? 'Set WORKSHOP_FIRMWARE_ROOT.' : false);
+
+  test(
+    'records from before the CORE polling change retain their original pins',
+    () async {
+      for (final entry in {
+        'assets/bench/update-identity.v3.json': 3,
+        'assets/bench/c883-factory-authority-inspection.v4.json': 4,
+        'assets/bench/c8851-core-setup-readback.v2.json': 2,
+        BenchDefinition.installationV5Asset: 5,
+      }.entries) {
+        final old = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(entry.key),
+        );
+        expect(old.guide['revision'], entry.value);
+        expect(old.isFactoryAuthorityInspection, entry.value == 4);
+        expect(old.observesCoreSetup, entry.value == 2);
+        expect(
+          old.runnerFiles['tools/bench.py'],
+          '7ca5b24e2b894a73b892602e7a48009606d766bc049f57dd6c58aaeea915662c',
+        );
+        expect(
+          old.runnerFiles['tools/provision.py'],
+          '252b49a69d2cdcb95d74520c4149a4ba3126f81589b0bf2054eada0c02a29c77',
+        );
+      }
+    },
+  );
+
+  test(
+    'Build 77 inspection, identity and installation records still open',
+    () async {
+      for (final entry in {
+        'assets/bench/update-identity.v2.json': 2,
+        'assets/bench/c883-factory-authority-inspection.v3.json': 3,
+        BenchDefinition.installationV4Asset: 4,
+      }.entries) {
+        final snapshot = BenchDefinition.fromSnapshot(
+          await rootBundle.loadString(entry.key),
+        );
+        expect(snapshot.guide['revision'], entry.value);
+        expect(snapshot.isFactoryAuthorityInspection, entry.value == 3);
+      }
+    },
+  );
+
+  test(
+    'inspection and installation pin the same regular T114 builds',
+    () async {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.installationV6Asset),
+      );
+      expect(guide.guide['key'], 'c823-credential-installation-device');
+      expect(guide.guide['revision'], 6);
+      final current = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.factoryAuthorityAsset),
+      );
+      expect(current.guide['revision'], 5);
+      expect(current.isFactoryAuthorityInspection, isTrue);
+      expect(current.builds, guide.builds);
+      final readback = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.coreSetupReadbackAsset),
+      );
+      expect(readback.guide['revision'], 3);
+      expect(readback.observesCoreSetup, isTrue);
+      expect(
+        readback.builds.single,
+        guide.builds.singleWhere((b) => b.role == 'Core'),
+      );
+      expect(
+        readback.guide['steps'][3]['action'],
+        contains('Poll immediately'),
+      );
+      for (final file in [
+        'tools/authority_inspection.py',
+        'tools/bench.py',
+        'tools/provision.py',
+      ]) {
+        expect(readback.runnerFiles[file], isNotNull);
+        expect(readback.runnerFiles[file], current.runnerFiles[file]);
+      }
+      final previous = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(
+          'assets/bench/c883-factory-authority-inspection.v2.json',
+        ),
+      );
+      expect(previous.isFactoryAuthorityInspection, isTrue);
+      expect(previous.guide['revision'], 2);
+      expect(guide.checksCredentialAfterRestart, isTrue);
+      expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
+      expect(guide.builds.map((build) => build.version).toSet(), {'0.4.3'});
+      expect(guide.builds.map((build) => build.source).toSet(), {
+        '1e70c213d5415b7ed26201e32e0986e43d90358564e63c2c077d99765d7f0717',
+      });
+      expect(guide.builds.map((build) => build.artifact), [
+        'e3dea8fb56b3a656d67fb4e4cd62510591a3899e47fdf08a991fcf0f5c5e7736',
+        'e35f9d96fd79140fef2aa506dfc22af72f958575bd8e4402dea793624aad7404',
+      ]);
+    },
+  );
+
+  test(
+    'credential installation revision 3 selects both C8.8 role images',
+    () async {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.installationV3Asset),
+      );
+      expect(guide.guide['key'], 'c823-credential-installation-device');
+      expect(guide.guide['revision'], 3);
+      expect(guide.builds.map((build) => build.role), ['Link', 'Core']);
+      expect(guide.builds.map((build) => build.version).toSet(), {'0.4.1'});
+      expect(guide.builds.map((build) => build.source).toSet(), {
+        'd4d789d5384dcf5195ed914ff2f9fb52f704f8c1b8cbb7518a6653557e7471ad',
+      });
+    },
+  );
+
   test(
     'restart revisions preserve legacy snapshots and pin qualified builds',
     () async {
@@ -428,7 +762,16 @@ void main() {
 
   test('firmware-update proof uses the pinned adapter and rejects changed bindings', () async {
     final inspection = BenchDefinition.fromSnapshot(
-      await rootBundle.loadString(BenchDefinition.inspectionAsset),
+      await rootBundle.loadString(BenchDefinition.inspectionV2Asset),
+    );
+    final hostGuide = jsonDecode(
+      await rootBundle.loadString(
+        'assets/bench/firmware-host-regression.v12.json',
+      ),
+    ) as Json;
+    expect(
+      inspection.runnerFiles['tools/provision_platform.py'],
+      hostGuide['runner_pins']['tools/provision_platform.py'],
     );
     final root = await Directory.systemTemp.createTemp(
       'update-proof-contract-',
@@ -489,6 +832,21 @@ void main() {
     expect(
       await runner.proveUpdateIdentity(fixtures.actor, selection, inspection),
       valid,
+    );
+    expect(
+      await runner.proveUpdateIdentity(fixtures.actor, {
+        ...selection,
+        'source': null,
+        'challenge': valid['challenge'],
+      }, inspection),
+      valid,
+    );
+    await expectLater(
+      runner.proveUpdateIdentity(fixtures.actor, {
+        ...selection,
+        'challenge': '99' * 32,
+      }, inspection),
+      throwsA(isA<ProvisioningFailure>()),
     );
     for (final change in [
       {'state': 'fault'},
@@ -1584,17 +1942,24 @@ void main() {
     var compatible = true;
     var corruptPin = false;
     var runExit = 0;
+    final reconciliationProgram = await rootBundle.loadString(
+      'assets/bench/factory_authority_reconciliation.py',
+    );
     ProcessProvisioningRunner runnerFor({
       Duration timeout = const Duration(seconds: 10),
       bool hang = false,
       BenchDefinition? factoryGuide,
+      String? reconciliation,
     }) => ProcessProvisioningRunner(
       root.path,
       root,
       factoryInspectionGuide: factoryGuide,
+      factoryReconciliationProgram: reconciliation,
       timeout: timeout,
-      fileDigest: (f) async =>
-          corruptPin ? '' : pins[f.path.substring(root.path.length + 1)]!,
+      fileDigest: (f) async {
+        final name = f.path.substring(root.path.length + 1);
+        return corruptPin ? '' : factoryGuide?.runnerFiles[name] ?? pins[name]!;
+      },
       startProcess: (python, args) {
         if (args.contains('--check-image')) {
           checks++;
@@ -1604,7 +1969,12 @@ void main() {
             jsonEncode({'compatible': compatible}),
           ]);
         }
-        expect(args, ['-B', '${root.path}/tools/authority_inspection.py']);
+        expect(
+          args,
+          reconciliation == null
+              ? ['-B', '${root.path}/tools/authority_inspection.py']
+              : ['-B', '-c', reconciliation, root.path],
+        );
         return Process.start('/usr/bin/python3', [
           '-c',
           'import sys;sys.stdin.read();print(sys.argv[1]);sys.exit(int(sys.argv[2]))',
@@ -1670,6 +2040,31 @@ void main() {
           parameters: read.inspectionParameters(key),
         );
     expect((await factoryRead(guide))['classification'], 'blank');
+    final c883FactoryGuide = BenchDefinition.fromSnapshot(
+      await File(BenchDefinition.factoryAuthorityAsset).readAsString(),
+    );
+    expect((await factoryRead(c883FactoryGuide))['classification'], 'blank');
+    Future<Json> reconcile(String? program) =>
+        runnerFor(
+          factoryGuide: c883FactoryGuide,
+          reconciliation: program,
+        ).execute(
+          account: fixtures.actor,
+          command: 'factory-authority-inspection',
+          parameters: {
+            ...read.inspectionParameters(key),
+            'allow_initialized_core': true,
+          },
+        );
+    await expectLater(reconcile(null), throwsFormatException);
+    await expectLater(reconcile('changed adapter'), throwsFormatException);
+    expect((await reconcile(reconciliationProgram))['classification'], 'blank');
+    corruptPin = true;
+    await expectLater(
+      factoryRead(c883FactoryGuide),
+      throwsA(isA<BenchBlocked>()),
+    );
+    corruptPin = false;
     await expectLater(factoryRead(null), throwsA(isA<ProvisioningFailure>()));
     await expectLater(
       factoryRead(definition),
@@ -1731,6 +2126,171 @@ void main() {
     );
     expect(diagnostic?['exit_code'], 1);
   });
+
+  test(
+    'CORE setup inspection checks the exact build and retains two bound reads',
+    () async {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(BenchDefinition.coreSetupReadbackAsset),
+      );
+      expect(guide.observesCoreSetup, isTrue);
+      expect(guide.isFactoryAuthorityInspection, isFalse);
+      final root = await Directory.systemTemp.createTemp('core-setup-usb-');
+      addTearDown(() => root.delete(recursive: true));
+      for (final name in [
+        'usb-provisioning.lock.json',
+        'control-storage.lock.json',
+      ]) {
+        await File('vendor/$name').copy('${root.path}/$name');
+      }
+      final read = admit(guide.builds.single, guide: guide);
+      final key = '04${'11' * 64}';
+      final binding = {
+        'boot': '12' * 16,
+        'role': read.build.role,
+        'build': read.build.source,
+        'hardware': read.device.hardwareUid,
+      };
+      final proof = <String, dynamic>{
+        ...binding,
+        'state': 'ready',
+        'busy': false,
+        'failed': false,
+        'challenge': '01' * 32,
+        'signature': 'ac' * 64,
+        'device_id': read.device.id,
+        'serial': read.device.serial,
+        'article_id': read.article.articleId,
+        'article_revision_id': read.article.id,
+        'public_key': key,
+      };
+      final setup = <String, dynamic>{
+        'state': 'ready',
+        'core': read.device.id.replaceAll('-', ''),
+        'link': 'ca' * 16,
+        'journal_generation': 4,
+        'grant_revision': 1,
+        'core_ownership_sha256': 'ab' * 32,
+        'link_ownership_sha256': 'bc' * 32,
+        'grant_sha256': 'cd' * 32,
+      };
+      final scan = <String, dynamic>{
+        ...binding,
+        'type': 'authority_storage',
+        'inspection_version': 1,
+        'busy': false,
+        'state': 3,
+        'banks': [3, 2, 2],
+        'sha256': 'de' * 32,
+      };
+      final summary = <String, dynamic>{
+        ...binding,
+        'definition': 'c8851-core-setup-readback.v1',
+        'revision': 1,
+        'outcome': 'passed',
+        'serial': read.device.serial,
+        'artifact': read.build.artifact,
+        'classification': 'existing',
+        'banks': ['existing', 'blank', 'blank'],
+        'sha256': scan['sha256'],
+        'setup': setup,
+      };
+      Json observe(int index, int ticket, [Json overrides = const {}]) => {
+        'scan': index,
+        'frame': {...scan, 'request': ticket},
+        'setup': {
+          ...binding,
+          ...setup,
+          'type': 'core_setup_readback',
+          'readback_version': 1,
+          'inspection': ticket,
+          ...overrides,
+        },
+      };
+      final valid = <Json>[
+        {'before_proof': proof},
+        observe(1, 21),
+        observe(2, 29),
+        {
+          'after_proof': {...proof, 'challenge': '02' * 32},
+        },
+        {'result': summary},
+      ];
+      var rows = valid;
+      var preflights = 0;
+      final pins = {
+        ...ProcessProvisioningRunner.pins,
+        ...ProcessProvisioningRunner.controlPins,
+        ...guide.runnerFiles,
+      };
+      final runner = ProcessProvisioningRunner(
+        root.path,
+        root,
+        fileDigest: (file) async =>
+            pins[file.path.substring(root.path.length + 1)]!,
+        startProcess: (_, args) {
+          final preflight = args.contains('--check-image');
+          if (preflight) preflights++;
+          expect(args, [
+            '-B',
+            '${root.path}/tools/core_setup_readback.py',
+            if (preflight) '--check-image',
+          ]);
+          return Process.start('/usr/bin/python3', [
+            '-c',
+            'import sys,json; assert json.load(sys.stdin)["role"] == "Core"; print(sys.argv[1])',
+            preflight ? '{"compatible":true}' : rows.map(jsonEncode).join('\n'),
+          ]);
+        },
+      );
+      expect(await runner.supportsAuthorityInspection(guide), isTrue);
+      expect(preflights, 1);
+      final ready = await runner.readAuthority(fixtures.actor, read, key);
+      expect(ready['setup'], setup);
+      expect(ready['observations'], valid);
+      for (final change in <Json>[
+        {'type': 'authority_storage'},
+        {'readback_version': 2},
+        {'inspection': 21},
+        {'role': 'Link'},
+        {'hardware': '55' * 8},
+        {'build': '55' * 32},
+        {'boot': '55' * 16},
+        {'link': '55' * 16},
+        {'grant_revision': 2},
+        {'link_ownership_sha256': '55' * 32},
+      ]) {
+        rows = [valid[0], valid[1], observe(2, 29, change), ...valid.skip(3)];
+        await expectLater(
+          runner.readAuthority(fixtures.actor, read, key),
+          throwsA(isA<ProvisioningFailure>()),
+        );
+      }
+      for (final change in <Json>[
+        {'setup': null},
+        {
+          'setup': {...setup, 'core': '55' * 16},
+        },
+        {
+          'setup': {...setup, 'state': 'pending'},
+        },
+        {
+          'setup': {...setup, 'grant_sha256': null},
+        },
+      ]) {
+        rows = [
+          ...valid.take(4),
+          {
+            'result': {...summary, ...change},
+          },
+        ];
+        await expectLater(
+          runner.readAuthority(fixtures.actor, read, key),
+          throwsA(isA<ProvisioningFailure>()),
+        );
+      }
+    },
+  );
 
   for (final (peer, startup) in [(false, false), (true, false), (true, true)]) {
     test(

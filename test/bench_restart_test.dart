@@ -13,6 +13,7 @@ import 'support/installation_fixture.dart';
 
 enum RestartProcedure {
   installation('installation', 'ready'),
+  installationV3('installation revision 3', 'ready'),
   controlledStop('controlled stop', 'pending'),
   preparation('preparation', 'blank'),
   readinessEmpty('readiness empty', 'empty'),
@@ -47,6 +48,9 @@ class RestartFixture {
       await f.init(
         stop: procedure == RestartProcedure.controlledStop,
         preparation: procedure == RestartProcedure.preparation,
+        installationAsset: procedure == RestartProcedure.installationV3
+            ? BenchDefinition.installationV3Asset
+            : BenchDefinition.installationAsset,
       );
       baseFixture = f.f;
       session = f.s;
@@ -117,6 +121,38 @@ class RestartFixture {
 }
 
 void main() {
+  test(
+    'resume the saved revision 3 restart check without another write',
+    () async {
+      final f = RestartFixture(RestartProcedure.installationV3);
+      await f.start();
+      addTearDown(f.dispose);
+      final report = f.session.report!;
+      final session = f.baseFixture.session();
+      await session.open(report['id']);
+      expect(session.canResumeCredentialRestart, isTrue);
+      final device = f.baseFixture.registry.devices.single;
+      final article = f.baseFixture.registry.articles.single;
+      final originalKey = f.baseFixture.publicKey;
+      f.baseFixture.publicKey = '04${'99' * 64}';
+      await expectLater(
+        session.resumeCredentialRestart(device, article),
+        throwsA(isA<BenchBlocked>()),
+      );
+      expect(session.active, isFalse);
+      f.baseFixture.publicKey = originalKey;
+      await session.resumeCredentialRestart(device, article);
+      expect(session.next, 5);
+      expect(session.report, report);
+      await session.checkAfterRestart(confirmed: true);
+      expect(session.report!['id'], report['id']);
+      expect(session.report!['steps'][4]['status'], 'Passed');
+      expect(session.report!['steps'][5]['status'], 'Passed');
+      expect(f.installation!.writes, 1);
+      expect(f.restartReads, 1);
+    },
+  );
+
   for (final procedure in RestartProcedure.values) {
     group(procedure.label, () {
       late RestartFixture f;

@@ -42,9 +42,13 @@ class InstallationFixture {
       'journal_state': 'empty',
     },
   };
-  Future<void> init({bool stop = false, bool preparation = false}) async {
+  Future<void> init({
+    bool stop = false,
+    bool preparation = false,
+    String installationAsset = BenchDefinition.installationAsset,
+  }) async {
     await f.init();
-    f.installation = installDefinition(BenchDefinition.installationAsset);
+    f.installation = installDefinition(installationAsset);
     f.intentStop = installDefinition(BenchDefinition.intentStopAsset);
     f.preparation = installDefinition(BenchDefinition.preparationAsset);
     f.installReader = (a, r, k, c, id, fault, confirm, {onDiagnostic}) async {
@@ -59,11 +63,22 @@ class InstallationFixture {
       await holdResult?.future;
       onDiagnostic?.call({'public_proofs': 'retained'});
       return {
+        'passed': true,
+        'attempt_id': id,
+        'identity_proof': {'boot': 'aa' * 16, 'public_key': k},
         'installation_proof': {
+          'role': r.build.role,
+          'build': r.build.source,
+          'device_id': r.device.id,
+          'serial': r.device.serial,
+          'hardware': r.device.hardwareUid,
           'boot': 'aa' * 16,
+          'result': fault == 1 ? 'interrupted' : 'installed',
           'credential_revision': 1,
           'content_id': 'cc' * 32,
           'journal_state': fault == 1 ? 'pending' : 'ready',
+          if (fault == 0) 'journal_revision': 1,
+          if (fault == 0) 'journal_content_id': 'cc' * 32,
         },
       };
     };

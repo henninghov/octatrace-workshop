@@ -6,7 +6,7 @@ from pathlib import Path
 _root = next(p for p in Path(__file__).resolve().parents if (p / 'shared-contract-tests.lock.json').is_file())
 _lock_path = _root / 'shared-contract-tests.lock.json'
 _suite = Path(__file__).parent / 'shared_contract_suites' / 'test_setup_transfer.py'
-_expected = '5ed6144f57bc7c3d2b218ba62df9dbfd8b2511a4c3c233e946a8f2ccf1ae813c'
+_expected = 'd02c74025888798a99cc563f9311634572070a0b1f4c09e1ea9ba1eb1e5f3065'
 if _lock_path.is_symlink() or _suite.parent.is_symlink() or _suite.is_symlink():
     raise RuntimeError('Shared contract test pin mismatch: test_setup_transfer')
 _lock = json.loads(_lock_path.read_text())

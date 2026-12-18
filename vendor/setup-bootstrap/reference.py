@@ -13,9 +13,11 @@ WIRE = runpy.run_path(str(ROOT / 'setup-transfer/codec.py'))
 STORAGE = runpy.run_path(str(ROOT / 'authority-storage/codec.py'))
 AUTH = STORAGE['AUTH']
 OPEN, ACCEPT, BUSY, REFUSE, CANCEL = range(0xb0, 0xb5)
+REQUEST_CORE_CREDENTIAL = 0xb5
 HEADER = struct.Struct('<BBH16s')
 POLICIES = ('ownership_receipt', 'phone_controller', 'core_link')
 INPUTS = ('factory_credential', *POLICIES)
+RELEASES = ('authority_release', 'authority_ordered_release')
 STAGED = {'core_credential':(0x11, 'factory_credential'), 'core_owner':(0x12, 'ownership_receipt'),
           'link_credential':(0x21, 'factory_credential'), 'link_owner':(0x22, 'ownership_receipt'),
           'pair_grant':(0x34, 'core_link')}
@@ -63,6 +65,25 @@ class Budget:
         self.cancelled = True
 
 
+def credential_request(ticket, target):
+    require(ticket is not None and (ticket.route, ticket.operation) == (2, 4))
+    return HEADER.pack(REQUEST_CORE_CREDENTIAL, SELECTORS['core_credential'],
+                       WIRE['number'](ticket.request, 65535), WIRE['uuid_bytes'](target))
+
+
+class CoreCredentialRequest:
+    """One public credential request on the current CORE boot attempt and connection."""
+    def __init__(self, connection, verified_local_uuid):
+        self.connection = connection
+        self.local = verified_local_uuid
+        self.used = False
+
+    def accept(self, ticket, data, budget):
+        require(not self.used and ticket is not None and self.connection.selected == ticket and budget.live())
+        require(type(data) is bytes and data == credential_request(ticket, self.local))
+        self.used = True
+
+
 class ReceiveLane:
     """One receiver per connection and direction. Preserve high-water across selections."""
     def __init__(self, connection, upstream):
@@ -71,16 +92,38 @@ class ReceiveLane:
         self.last_id = 0
         self.pending = None
         self.assembly = None
+        self.discovery = None
+        self.discovery_used = False
 
     def close(self):
         if self.assembly is not None:
             self.assembly.close()
         self.assembly = self.pending = None
+        self.discovery = None
 
-    def offer(self, ticket, data, target, budget):
+    def request_credential(self, ticket, admitted_target, budget):
+        require(self.upstream and not self.discovery_used and self.pending is None
+                and ticket is not None and self.connection.selected == ticket and budget.live())
+        request = credential_request(ticket, admitted_target)
+        self.discovery = (ticket, admitted_target, budget)
+        self.discovery_used = True
+        return request
+
+    def offer(self, ticket, data, target, budget, *, install_scope=None):
         code, kind, transfer, correlation = parse(data)
         require(code == OPEN and ticket is not None and self.connection.selected == ticket)
-        require((ticket.route, ticket.operation) in ((1, 3), (1, 5), (2, 4)))
+        find_context = (ticket.route, ticket.operation) == (1, 2) and ticket.find_signed_context
+        require(find_context or (ticket.route, ticket.operation) in ((1, 3), (1, 5), (2, 4)))
+        install = kind in WIRE['INSTALL_KINDS']
+        if install:
+            # The attempt owner supplies the expected delivery and next record kind.
+            if (find_context or not ticket.authority_install or install_scope != (correlation, kind) or
+                    (self.upstream != (kind == 'authority_attempt_challenge')) or
+                    (kind in RELEASES and kind != RELEASES[ticket.ordered_install]) or
+                    (ticket.operation == 3 and kind not in (*RELEASES, 'core_enrollment')) or
+                    (ticket.operation == 5 and kind == 'core_enrollment') or
+                    (kind == 'enrolled_phone_key' and (ticket.operation != 5 or not ticket.ordered_install))):
+                return control(REFUSE, kind, transfer, correlation)
         if self.pending and (self.connection.selected != self.pending[0] or not self.pending[3].live()):
             self.close()
         if not budget.live():
@@ -90,6 +133,16 @@ class ReceiveLane:
                 return control(ACCEPT, kind, transfer, correlation)
             return control(BUSY, kind, transfer, correlation)
         allowed = ('factory_credential', 'installation_report') if self.upstream else (*INPUTS, *STAGED, 'phone_custody')
+        if find_context:
+            allowed = () if self.upstream else ('core_owner', 'link_owner', 'pair_grant')
+        if self.upstream and kind == 'core_credential':
+            if self.discovery != (ticket, target, budget) or correlation != target:
+                return control(REFUSE, kind, transfer, correlation)
+            allowed = ('core_credential',)
+        elif self.discovery is not None:
+            return control(REFUSE, kind, transfer, correlation)
+        if install:
+            allowed = (kind,)
         if (transfer <= self.last_id or kind not in allowed or
                 (kind == 'phone_controller' and ticket.operation != 5)):
             return control(REFUSE, kind, transfer, correlation)

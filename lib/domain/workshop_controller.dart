@@ -7,6 +7,9 @@ import 'ports.dart';
 import 'firmware_checks.dart';
 import 'claimed_update.dart';
 import 'bench_session.dart';
+import 'bench_identity_key.dart';
+import 'factory_credential_lookup.dart';
+import 'factory_enrollment.dart';
 import 'provisioning.dart';
 import 'registry.dart';
 
@@ -30,6 +33,8 @@ final class WorkshopController extends ChangeNotifier {
     this.benchFactory,
     this.claimedUpdateFactory,
     this.supportsClaimedLinkUpdate = false,
+    this.useFirmwareCatalogue = false,
+    this.readFirmwareProof,
     this.firmwareChecks,
     this.firmwareRoot = '',
     this.firmwarePython = '',
@@ -39,6 +44,150 @@ final class WorkshopController extends ChangeNotifier {
   }) : _idFactory = idFactory ?? newRequestId,
        _now = now ?? DateTime.now;
   final ProvisioningRunner? provisioner;
+  bool get supportsFirstSetup =>
+      provisioner is FactoryStorageRunner && gateway is FactoryStorageGateway;
+
+  Future<void> prepareFirstSetup(
+    DeviceRecord device,
+    ArticleRevision article,
+    UsbTarget target,
+    FirmwareBuild build,
+    Future<bool> Function() confirm, {
+    bool reports = false,
+  }) => action(() async {
+    final account = gateway.accountId!;
+    final epoch = _epoch;
+    _cancelProvisioning = false;
+    if (reports) verifiedReportStorage = null;
+    final runner = provisioner;
+    final operator = gateway;
+    if (runner is! FactoryStorageRunner ||
+        operator is! FactoryStorageGateway ||
+        target.mode != 'app' ||
+        target.hardware != device.hardwareUid ||
+        device.ownerId != null ||
+        device.state != 'provisioned' ||
+        !device.serial.startsWith('D') ||
+        build.role != article.role ||
+        article.id != device.revisionId) {
+      throw const ProvisioningFailure(
+        'Choose the matching provisioned development device, USB target and firmware.',
+      );
+    }
+    _stage(
+      reports
+          ? 'Checking the device and its report storage…'
+          : 'Checking the device and its first-setup storage…',
+    );
+    final key = await IdentityKeyLookup(gateway).find(device, article);
+    _provisionCheckpoint(epoch);
+    final attempt = _idFactory();
+    String? activationId, originalBoot;
+    final result = await (runner as FactoryStorageRunner).initializeFirstSetup(
+      account,
+      {
+        'serial': device.serial,
+        'device_id': device.id,
+        'article_id': article.articleId,
+        'article_revision_id': article.id,
+        'role': article.role,
+        'hardware': target.hardware,
+        'public_key': key,
+        'source': build.source,
+        'artifact': build.artifact,
+      },
+      attempt,
+      (review) async {
+        _provisionCheckpoint(epoch);
+        final token = review['review_token'], signed = review['review'];
+        if (token is! String ||
+            !hexId(token, 64) ||
+            signed is! String ||
+            !hexId(signed, 596)) {
+          throw const ProvisioningFailure(
+            'The first-setup review did not verify.',
+          );
+        }
+        if (reports) {
+          final id = review['activation_id'], boot = review['boot'];
+          final state = review['state'];
+          if (id is! String ||
+              !hexId(id, 64) ||
+              boot is! String ||
+              !hexId(boot, 32) ||
+              state is! int ||
+              state < 1 ||
+              state > 3) {
+            throw const ProvisioningFailure(
+              'Report storage review did not verify.',
+            );
+          }
+          activationId = id;
+          originalBoot = boot;
+        }
+        if (!await confirm()) return {'confirm': false, 'review_token': token};
+        _provisionCheckpoint(epoch);
+        if (reports && review['state'] == 3) {
+          _stage('Checking the existing report storage after restart…');
+          return {'confirm': true, 'review_token': token};
+        }
+        _stage('Authorizing empty storage and checking after restart…');
+        final release = await (operator as FactoryStorageGateway)
+            .releaseFirstSetup(device.id, signed, reports: reports);
+        _provisionCheckpoint(epoch);
+        return {'confirm': true, 'review_token': token, 'release': release};
+      },
+      reports: reports,
+    );
+    _provisionCheckpoint(epoch);
+    if (result['attempt_id'] != attempt) {
+      throw const ProvisioningFailure(
+        'The first-setup result did not match this attempt.',
+      );
+    }
+    if (result['cancelled'] == true && result['passed'] == false) {
+      _stage(
+        reports
+            ? 'Report storage activation cancelled.'
+            : 'First-setup preparation cancelled.',
+      );
+      return;
+    }
+    final restart = result['restart'];
+    if (reports) {
+      final readback = restart is Json ? restart['activation'] : null;
+      if (result['passed'] != true ||
+          activationId == null ||
+          originalBoot == null ||
+          readback is! Json ||
+          readback['state'] != 3 ||
+          readback['activation_id'] != activationId ||
+          readback['boot'] is! String ||
+          !hexId(readback['boot'] as String, 32) ||
+          originalBoot == readback['boot']) {
+        throw const ProvisioningFailure(
+          'Report storage did not verify after restart.',
+        );
+      }
+      verifiedReportStorage = (
+        deviceId: device.id,
+        source: build.source,
+        hardware: target.hardware,
+      );
+      _stage('Report storage verified after restart.');
+      return;
+    }
+    if (result['passed'] != true ||
+        restart is! Json ||
+        restart['startup'] is! Json ||
+        restart['startup']['peer'] != 4 ||
+        restart['startup']['journal'] != 4) {
+      throw const ProvisioningFailure(
+        'First-setup storage did not verify after restart.',
+      );
+    }
+    _stage('First-setup storage verified after restart.');
+  }, refreshRegistry: false);
   final FirmwareChecks? firmwareChecks;
   final String firmwareRoot;
   final String firmwarePython;
@@ -52,6 +201,9 @@ final class WorkshopController extends ChangeNotifier {
   )?
   claimedUpdateFactory;
   final bool supportsClaimedLinkUpdate;
+  final bool useFirmwareCatalogue;
+  final Future<Json> Function(String account, Json selection)?
+  readFirmwareProof;
   BenchSession? bench;
 
   Future<void> enterBench() => action(() async {
@@ -61,6 +213,435 @@ final class WorkshopController extends ChangeNotifier {
     await session.refresh();
     _checkBenchAccount(session);
   }, refreshRegistry: false);
+
+  bool canReviewDevelopmentCore(DeviceRecord device, ArticleRevision article) =>
+      benchFactory != null &&
+      gateway is FactoryGateway &&
+      article.role == 'Core' &&
+      article.id == device.revisionId &&
+      device.state == 'provisioned' &&
+      RegExp(r'^D[0-9]{12}$').hasMatch(device.serial) &&
+      hexId(device.hardwareUid ?? '', 16);
+
+  bool canReworkDevelopmentDevice(
+    DeviceRecord device,
+    ArticleRevision article,
+  ) =>
+      gateway is FactoryCoreReworkGateway &&
+      ((article.role == 'Core' && provisioner is FactoryCoreReworkRunner) ||
+          (article.role == 'Link' && provisioner is FactoryLinkReworkRunner)) &&
+      device.revisionId == article.id &&
+      device.ownerId != null &&
+      {'provisioned', 'rework_pending'}.contains(device.state) &&
+      RegExp(r'^D[0-9]{12}$').hasMatch(device.serial) &&
+      device.serial != 'D000000000000' &&
+      hexId(device.hardwareUid ?? '', 16);
+
+  bool canReviewLinkRework(DeviceRecord device, ArticleRevision article) =>
+      gateway is FactoryGateway &&
+      provisioner is LinkReworkReviewRunner &&
+      article.role == 'Link' &&
+      article.id == device.revisionId &&
+      device.state == 'provisioned' &&
+      device.ownerId != null &&
+      RegExp(r'^D[0-9]{12}$').hasMatch(device.serial) &&
+      device.serial != 'D000000000000' &&
+      hexId(device.hardwareUid ?? '', 16);
+
+  Future<({int generation, List<String> pageDigests})?> reviewLinkRework(
+    DeviceRecord device,
+    ArticleRevision article,
+    UsbTarget target,
+    FirmwareBuild build,
+  ) async {
+    ({int generation, List<String> pageDigests})? result;
+    await action(() async {
+      if (!canReviewLinkRework(device, article) ||
+          target.mode != 'app' ||
+          target.hardware != device.hardwareUid ||
+          build.role != 'Link') {
+        throw const ProvisioningFailure(
+          'Select the claimed development LINK, its matching USB device and installed firmware.',
+        );
+      }
+      final epoch = _epoch;
+      final account = gateway.accountId!;
+      _cancelProvisioning = false;
+      await gateway.authorizeOperator();
+      _provisionCheckpoint(epoch);
+      final key = await IdentityKeyLookup(gateway).find(device, article);
+      _provisionCheckpoint(epoch);
+      final proof = await (provisioner as LinkReworkReviewRunner)
+          .reviewLinkRework(account, {
+            'serial': device.serial,
+            'device_id': device.id,
+            'article_id': article.articleId,
+            'article_revision_id': article.id,
+            'hardware': target.hardware,
+            'role': 'Link',
+            'public_key': key,
+            'source': build.source,
+            'artifact': build.artifact,
+          });
+      _provisionCheckpoint(epoch);
+      final nextGeneration = proof['next_ownership_generation'];
+      final epochPages = proof['epoch_pages'];
+      if (proof['serial'] != device.serial ||
+          proof['source'] != build.source ||
+          proof['review'] is! String ||
+          !hexId(proof['review'] as String, 596) ||
+          nextGeneration is! int ||
+          nextGeneration < 2 ||
+          nextGeneration > 0xffffffff ||
+          (epochPages != null &&
+              (nextGeneration != 2 ||
+                  epochPages is! List ||
+                  epochPages.length != 2 ||
+                  epochPages.any(
+                    (page) => page is! String || !hexId(page, 64),
+                  )))) {
+        throw const ProvisioningFailure(
+          'The signed LINK reset review did not match the selected device.',
+        );
+      }
+      result = (
+        generation: nextGeneration,
+        pageDigests: epochPages == null
+            ? const []
+            : List<String>.from(epochPages as List),
+      );
+      message = 'Signed LINK reset review verified.';
+    }, refreshRegistry: false);
+    return result;
+  }
+
+  // The pinned USB runner stops waiting at 25 seconds. Keep time to send a
+  // cancellation and reserve time for the factory service after approval.
+  static const coreReworkApprovalWindow = Duration(seconds: 20);
+
+  Future<void> reworkDevelopmentDevice(
+    DeviceRecord device,
+    ArticleRevision article,
+    UsbTarget target,
+    FirmwareBuild build,
+    Future<bool> Function(Json review) confirm, {
+    bool verifyOnly = false,
+  }) => action(() async {
+    final link = article.role == 'Link';
+    final role = article.role.toUpperCase();
+    final legacyFixture = link ? 'D000000000001' : 'D000000000002';
+    String requestAction(String operation) => operation.replaceFirst(
+      '_core_rework',
+      link ? '_link_rework' : '_core_rework',
+    );
+    if (!canReworkDevelopmentDevice(device, article) ||
+        target.mode != 'app' ||
+        target.hardware != device.hardwareUid ||
+        build.role != article.role ||
+        (verifyOnly && device.state != 'rework_pending')) {
+      throw ProvisioningFailure(
+        'Select the claimed development $role, its matching USB device and $role firmware.',
+      );
+    }
+    final operator = gateway as FactoryCoreReworkGateway;
+    final run = link
+        ? (provisioner as FactoryLinkReworkRunner).runLinkRework
+        : (provisioner as FactoryCoreReworkRunner).runCoreRework;
+    final account = gateway.accountId!;
+    final epoch = _epoch;
+    _cancelProvisioning = false;
+    final pending = device.state == 'rework_pending';
+    String requestId = _idFactory();
+    String? challenge;
+    var legacyRecoveryEligible = false;
+    var released = false;
+    var held = pending;
+    _stage('Checking the $role rework operation…');
+    if (pending) {
+      final state = await operator.coreReworkRequest({
+        'action': requestAction('active_core_rework'),
+        'device_id': device.id,
+      });
+      final active = state['active'];
+      if (active is! Json ||
+          !factoryUuid(active['request_id']) ||
+          active['source'] != build.source ||
+          active['verified'] is! bool ||
+          active['released'] is! bool) {
+        throw const ProvisioningFailure(
+          'Choose the firmware recorded for this rework.',
+        );
+      }
+      requestId = active['request_id'];
+      released = active['released'] == true;
+      if (active['verified'] == true) {
+        _provisionCheckpoint(epoch);
+        await _finishDevelopmentRework(
+          operator,
+          requestId,
+          epoch,
+          article.role,
+        );
+        return;
+      }
+    }
+    if (!pending ||
+        (!verifyOnly && !released && device.serial == legacyFixture)) {
+      _provisionCheckpoint(epoch);
+      // Preparing the same held request is an actor-bound registry read.
+      // The factory service recalculates eligibility from its release history.
+      final prepared = await operator.coreReworkRequest({
+        'action': requestAction('prepare_core_rework'),
+        'device_id': device.id,
+        'request_id': requestId,
+        'source': build.source,
+      });
+      final value = prepared['challenge'];
+      if (value is! String || !hexId(value, 64)) {
+        throw ProvisioningFailure(
+          'The registry did not provide a $role review challenge.',
+        );
+      }
+      if (!pending) challenge = value;
+      legacyRecoveryEligible = prepared['legacy_recovery_eligible'] == true;
+    }
+    _provisionCheckpoint(epoch);
+    final key = await IdentityKeyLookup(gateway)
+        .find(device, article, reworkPending: pending);
+    _provisionCheckpoint(epoch);
+    final attempt = _idFactory();
+    _stage(
+      verifyOnly
+          ? 'Verifying $role after restart…'
+          : 'Reading the selected $role and setup storage…',
+    );
+    final result = await run(
+      account,
+      {
+        'selection': {
+          'serial': device.serial,
+          'device_id': device.id,
+          'article_id': article.articleId,
+          'article_revision_id': article.id,
+          'role': article.role,
+          'hardware': target.hardware,
+          'public_key': key,
+          'source': build.source,
+          'artifact': build.artifact,
+        },
+        'attempt_id': attempt,
+        'rework_id': requestId,
+        'challenge': challenge,
+        'verify': verifyOnly,
+      },
+      verifyOnly
+          ? null
+          : (review) async {
+              _provisionCheckpoint(epoch);
+              final token = review['review_token'], signed = review['review'];
+              final storage = review['storage_sha256'],
+                  generation = review['ownership_epoch'];
+              final recovery = review['phase'] == 4;
+              final epochPages = review['epoch_pages'];
+              if (token is! String ||
+                  !hexId(token, 64) ||
+                  signed is! String ||
+                  !hexId(signed, 596) ||
+                  storage is! String ||
+                  !hexId(storage, 64) ||
+                  generation is! int ||
+                  generation < 2 ||
+                  generation > 0xffffffff) {
+                throw ProvisioningFailure(
+                  'The signed $role rework review did not verify.',
+                );
+              }
+              if (recovery && released) {
+                throw ProvisioningFailure(
+                  'A reset release is already recorded for this $role. Keep the held operation for factory review.',
+                );
+              }
+              if (recovery &&
+                  (!legacyRecoveryEligible ||
+                      device.serial != legacyFixture ||
+                      generation != 2 ||
+                      epochPages is! List ||
+                      epochPages.length != 2 ||
+                      !epochPages.every(
+                        (page) => page is String && hexId(page, 64),
+                      ))) {
+                throw ProvisioningFailure(
+                  'The registry or page evidence does not permit first-time ${link ? 'D001' : 'D002'} recovery.',
+                );
+              }
+              // A pending hold without a release is still an initial review.
+              // Once released, only an exact device resume can authorize work.
+              if (!recovery &&
+                  (review['phase'] != (released ? 2 : 1) ||
+                      epochPages != null)) {
+                throw ProvisioningFailure(
+                  'The $role reset stage differs from the registry. Verify the device before continuing.',
+                );
+              }
+              final cancellation = {'confirm': false, 'review_token': token};
+              final expired = Completer<Json>();
+              final timer = Timer(
+                coreReworkApprovalWindow,
+                () => expired.complete(cancellation),
+              );
+              Future<Json> authorize() async {
+                if (!await confirm(review) || expired.isCompleted) {
+                  return cancellation;
+                }
+                _provisionCheckpoint(epoch);
+                if (!held) {
+                  final identity = review['identity_proof'];
+                  if (identity is! Json) {
+                    throw ProvisioningFailure(
+                      'A fresh $role identity proof is required.',
+                    );
+                  }
+                  final hold = await operator.coreReworkRequest({
+                    'action': requestAction('hold_core_rework'),
+                    'request_id': requestId,
+                    'proof': identity,
+                  });
+                  if (hold['state'] != 'rework_pending') {
+                    throw ProvisioningFailure(
+                      'The registry did not hold the reviewed $role.',
+                    );
+                  }
+                  held = true;
+                }
+                if (expired.isCompleted) return cancellation;
+                _provisionCheckpoint(epoch);
+                _stage(
+                  'Authorizing the reset and checking the $role after restart…',
+                );
+                final authorization = await operator.coreReworkRequest({
+                  'action': requestAction('release_core_rework'),
+                  'request_id': requestId,
+                  'review': signed,
+                  if (recovery) 'epoch_pages': epochPages,
+                });
+                final release = authorization['release'];
+                if (release is! String || !hexId(release, 274)) {
+                  throw const ProvisioningFailure(
+                    'The signed reset release did not verify.',
+                  );
+                }
+                _provisionCheckpoint(epoch);
+                return {
+                  'confirm': true,
+                  'review_token': token,
+                  'release': release,
+                };
+              }
+
+              try {
+                return await Future.any([authorize(), expired.future]);
+              } finally {
+                timer.cancel();
+              }
+            },
+    );
+    _provisionCheckpoint(epoch);
+    if (result['attempt_id'] != attempt || result['rework_id'] != requestId) {
+      throw ProvisioningFailure(
+        'The $role result did not match the selected rework.',
+      );
+    }
+    if (result['cancelled'] == true && result['passed'] == false) {
+      message = '$role rework cancelled. The attempt has been retained.';
+      return;
+    }
+    final restart = result['restart'];
+    final proof = restart is Json ? restart['review'] : null;
+    if (result['passed'] != true || proof is! String || !hexId(proof, 596)) {
+      throw ProvisioningFailure(
+        'Restart verification is pending. Reopen this $role to continue.',
+      );
+    }
+    final checked = await operator.coreReworkRequest({
+      'action': requestAction('verify_core_rework_restart'),
+      'request_id': requestId,
+      'review': proof,
+    });
+    if (checked['state'] != 'restart_verified') {
+      throw ProvisioningFailure(
+        'The registry could not verify the $role restart proof.',
+      );
+    }
+    await _finishDevelopmentRework(operator, requestId, epoch, article.role);
+  });
+
+  Future<void> _finishDevelopmentRework(
+    FactoryCoreReworkGateway operator,
+    String requestId,
+    int epoch,
+    String role,
+  ) async {
+    _provisionCheckpoint(epoch);
+    final finished = await operator.coreReworkRequest({
+      'action': role == 'Link' ? 'finish_link_rework' : 'finish_core_rework',
+      'request_id': requestId,
+    });
+    _provisionCheckpoint(epoch);
+    if (finished['state'] != 'provisioned') {
+      throw ProvisioningFailure(
+        '${role.toUpperCase()} storage verified. Registry confirmation is pending.',
+      );
+    }
+    message =
+        '${role.toUpperCase()} rework verified. The device is unclaimed and a fresh claim QR is available.';
+  }
+
+  Future<bool> openDevelopmentCoreReview(
+    DeviceRecord device,
+    ArticleRevision article,
+  ) async {
+    var opened = false;
+    await action(() async {
+      if (!canReviewDevelopmentCore(device, article)) {
+        throw const ProvisioningFailure(
+          'Select a provisioned development CORE to review.',
+        );
+      }
+      final account = gateway.accountId!;
+      final session = bench ??= benchFactory!(account);
+      session.onChanged = _changed;
+      _checkBenchAccount(session);
+      await session.refresh();
+      _checkBenchAccount(session);
+      if (session.active || session.pending != null) {
+        throw const ProvisioningFailure(
+          'Finish the current Test bench attempt before opening this review.',
+        );
+      }
+      final guide = session.peerInspectionDefinition;
+      if (guide == null || !guide.builds.any((build) => build.role == 'Core')) {
+        throw const ProvisioningFailure(
+          'A qualified CORE storage inspection is unavailable in this Workshop setup.',
+        );
+      }
+      await gateway.authorizeOperator();
+      _checkBenchAccount(session);
+      try {
+        final key = await IdentityKeyLookup(gateway).find(device, article);
+        _checkBenchAccount(session);
+        await FactoryCredentialLookup(gateway as FactoryGateway)
+            .find(device, article, key);
+      } on FormatException {
+        throw const ProvisioningFailure(
+          'The registry could not verify this CORE’s development factory identity.',
+        );
+      }
+      _checkBenchAccount(session);
+      session.selectDefinition(guide);
+      opened = true;
+    }, refreshRegistry: false);
+    return opened;
+  }
 
   Future<void> benchAction(
     Future<void> Function(BenchSession) work,
@@ -83,7 +664,9 @@ final class WorkshopController extends ChangeNotifier {
   }, refreshRegistry: false);
 
   void _checkBenchAccount(BenchSession session) {
-    if (session.account != gateway.accountId) throw SessionExpired();
+    if (!identical(bench, session) || session.account != gateway.accountId) {
+      throw SessionExpired();
+    }
   }
 
   Future<void> cancelBench() async {
@@ -134,8 +717,11 @@ final class WorkshopController extends ChangeNotifier {
   bool readbackSaved = false;
   int pendingEvidence = 0;
   UsbInventory? usbInventory;
+  ({String deviceId, String hardware, String source, String? version})?
+  installedFirmware;
   String? provisioningStage;
   String? provisioningDeviceId;
+  ({String deviceId, String source, String hardware})? verifiedReportStorage;
   ProvisioningOutcome? provisioningOutcome;
   bool _cancelProvisioning = false;
   bool get provisioningAvailable =>
@@ -183,8 +769,10 @@ final class WorkshopController extends ChangeNotifier {
     _queuedLink = null;
     registry = null;
     usbInventory = null;
+    installedFirmware = null;
     provisioningStage = null;
     provisioningDeviceId = null;
+    verifiedReportStorage = null;
     provisioningOutcome = null;
     readback = null;
     readbackDeviceId = null;
@@ -430,16 +1018,49 @@ final class WorkshopController extends ChangeNotifier {
     });
   }
 
-  Future<void> discoverUsb() => action(() async {
-    final epoch = _epoch;
-    final inventory = UsbInventory.fromJson(
-      await provisioner!.execute(
-        account: gateway.accountId!,
-        command: 'inventory',
-      ),
-    );
-    if (epoch == _epoch) usbInventory = inventory;
-  }, refreshRegistry: false);
+  Future<void> discoverUsb({DeviceRecord? device, ArticleRevision? article}) =>
+      action(() async {
+        final epoch = _epoch;
+        final account = gateway.accountId!;
+        installedFirmware = null;
+        final inventory = UsbInventory.fromJson(
+          await provisioner!.execute(account: account, command: 'inventory'),
+        );
+        if (epoch != _epoch) return;
+        usbInventory = inventory;
+        final proofReader = readFirmwareProof;
+        if (proofReader == null ||
+            device == null ||
+            article == null ||
+            device.state != 'provisioned' ||
+            !inventory.targets.any(
+              (t) => t.mode == 'app' && t.hardware == device.hardwareUid,
+            )) {
+          return;
+        }
+        final key = await IdentityKeyLookup(gateway).find(device, article);
+        if (epoch != _epoch) return;
+        final proof = await proofReader(account, {
+          'role': article.role,
+          'device_id': device.id,
+          'serial': device.serial,
+          'article_id': article.articleId,
+          'article_revision_id': article.id,
+          'hardware': device.hardwareUid,
+          'public_key': key,
+        });
+        if (epoch != _epoch) return;
+        final source = proof['build'] as String;
+        installedFirmware = (
+          deviceId: device.id,
+          hardware: device.hardwareUid!,
+          source: source,
+          version: inventory.builds
+              .where((b) => b.role == article.role && b.source == source)
+              .firstOrNull
+              ?.version,
+        );
+      }, refreshRegistry: false);
 
   void _provisionCheckpoint(int epoch) {
     if (epoch != _epoch || _cancelProvisioning) throw BenchCancelled();
@@ -673,6 +1294,10 @@ final class WorkshopController extends ChangeNotifier {
           _provisionCheckpoint(epoch);
           _stage('Checking all six authority storage pages…');
           final after = report['after'] as Json;
+          final reconcileCore =
+              article.role == 'Core' &&
+              device.state == 'provisioned' &&
+              attempt['public_key'] == after['public_key'];
           final selection = <String, dynamic>{
             for (final key in [
               'device_id',
@@ -686,6 +1311,7 @@ final class WorkshopController extends ChangeNotifier {
               key: attempt[key],
             'role': article.role,
             'public_key': after['public_key'],
+            if (reconcileCore) 'allow_initialized_core': true,
           };
           final authority = await provisioner!.execute(
             account: account,
@@ -693,7 +1319,11 @@ final class WorkshopController extends ChangeNotifier {
             parameters: selection,
           );
           _provisionCheckpoint(epoch);
-          if (authority['classification'] != 'blank' ||
+          final initializedEmpty =
+              reconcileCore &&
+              authority['classification'] == 'existing' &&
+              authority['initialized_empty'] == true;
+          if ((authority['classification'] != 'blank' && !initializedEmpty) ||
               !hexId(authority['boot'] as String? ?? '', 32)) {
             throw const ProvisioningFailure(
               'Authority storage needs review. Keep this board with its reservation for a factory storage review.',
@@ -705,6 +1335,12 @@ final class WorkshopController extends ChangeNotifier {
             attempt,
             control: true,
           );
+          if (initializedEmpty &&
+              (control.boot != authority['boot'] || control.required)) {
+            throw const ProvisioningFailure(
+              'CORE control storage did not verify ready on the inspected boot. Keep the saved proof and inspect again in normal USB mode.',
+            );
+          }
           if (control.required) {
             _stage('Waiting for control storage preparation confirmation…');
             if (confirmPreparation == null ||
@@ -862,8 +1498,10 @@ final class WorkshopController extends ChangeNotifier {
     readbackSaved = false;
     pendingEvidence = 0;
     usbInventory = null;
+    installedFirmware = null;
     provisioningStage = null;
     provisioningDeviceId = null;
+    verifiedReportStorage = null;
     provisioningOutcome = null;
     _cancelProvisioning = true;
     busy = true;

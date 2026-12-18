@@ -8,6 +8,14 @@ TARGET = struct.Struct('<BBH16s')
 PHONE_LINK, LINK_CORE = 1, 2
 HELLO, SELECT, REJECT = 1, 2, 3
 FIND, CANDIDATE_MATCHES, SEARCH_ENDED = 16, 17, 18
+ORDERED_INSTALL_VERIFIED = 19
+LINK_INSTALL_VERIFIED = 20
+FIND_SIGNED_CONTEXT = 32
+EXTENDED_FIND_REQUIRED = 37
+AUTHORITY_INSTALL = 64
+INSTALL_OPERATIONS = (3, 4, 5)
+ORDERED_INSTALL = 128
+ORDERED_OPERATIONS = (3, 4, 5)
 # Operation -> (GATT route, required v1 capabilities)
 OPERATIONS = {1: (PHONE_LINK, 3), 2: (PHONE_LINK, 4), 3: (PHONE_LINK, 9),
               4: (LINK_CORE, 17), 5: (PHONE_LINK, 1)}
@@ -48,10 +56,16 @@ def respond(offer, route, local_features, *, supports_v1=True):
         reason = 1
     elif not supports_v1 or not low <= 1 <= high:
         reason = 2
-    elif offered & local_features & required[1] != required[1]:
-        reason = 3
     else:
-        return CONTROL.pack(1, SELECT, route, operation, request, 1, 1, required[1], 0, 0)
+        mask = (EXTENDED_FIND_REQUIRED if operation == 2 and offered & FIND_SIGNED_CONTEXT
+                else required[1])
+        if operation in INSTALL_OPERATIONS and offered & AUTHORITY_INSTALL:
+            mask |= AUTHORITY_INSTALL
+        if operation in ORDERED_OPERATIONS and offered & ORDERED_INSTALL:
+            mask |= AUTHORITY_INSTALL | ORDERED_INSTALL
+        if offered & local_features & mask == mask:
+            return CONTROL.pack(1, SELECT, route, operation, request, 1, 1, mask, 0, 0)
+        reason = 3
     return CONTROL.pack(1, REJECT, route, operation, request, 0, 0, 0, reason, 0)
 
 
@@ -61,6 +75,9 @@ class Selection:
     route: int
     operation: int
     request: int
+    find_signed_context: bool = False
+    authority_install: bool = False
+    ordered_install: bool = False
 
 
 class Connection:
@@ -90,13 +107,16 @@ class Connection:
         require(generation == self.generation and self.generation > 0 and self.pending is not None)
         require(type(reply) is bytes and len(reply) == CONTROL.size)
         _, kind, _, _, _, _, _, _, reason, _ = CONTROL.unpack(reply)
-        operation, request, _, _, _ = read_offer(self.pending, self.route)
+        operation, request, _, _, features = read_offer(self.pending, self.route)
         if kind == REJECT:
             expected = CONTROL.pack(1, REJECT, self.route, operation, request, 0, 0, 0, reason, 0)
             require(reason in (1, 2, 3) and reply == expected)
         else:
             require(kind == SELECT and reply == respond(self.pending, self.route, 0xffff))
-            self.selected = Selection(generation, self.route, operation, request)
+            self.selected = Selection(generation, self.route, operation, request,
+                                       find_signed_context=operation == 2 and bool(features & FIND_SIGNED_CONTEXT),
+                                       authority_install=operation in INSTALL_OPERATIONS and bool(features & AUTHORITY_INSTALL),
+                                       ordered_install=operation in ORDERED_OPERATIONS and bool(features & ORDERED_INSTALL))
         self.pending = None
         return self.selected
 
@@ -116,6 +136,20 @@ def target_message(selection, kind, target):
     uid = UUID(target)
     require(uid.version == 4 and str(uid) == target)
     return TARGET.pack(1, kind, selection.request, uid.bytes)
+
+
+def ordered_install_result(selection, delivery):
+    require(selection.route == PHONE_LINK and selection.operation == 3 and selection.ordered_install)
+    uid = UUID(delivery)
+    require(uid.version == 4 and str(uid) == delivery)
+    return TARGET.pack(1, ORDERED_INSTALL_VERIFIED, selection.request, uid.bytes)
+
+
+def link_install_result(selection, delivery):
+    require(selection.route == PHONE_LINK and selection.operation == 5 and selection.ordered_install)
+    uid = UUID(delivery)
+    require(uid.version == 4 and str(uid) == delivery)
+    return TARGET.pack(1, LINK_INSTALL_VERIFIED, selection.request, uid.bytes)
 
 
 class Search:

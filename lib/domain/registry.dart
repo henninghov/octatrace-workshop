@@ -25,9 +25,18 @@ final class DeviceRecord {
       state = j['provisioning_state'] as String,
       ownerId = j['owner_user_id'] as String?,
       firmwareVersion = j['firmware_version'] as String?,
+      firmwareSource = j['firmware_source'] as String?,
       hardwareUid = j['hardware_uid'] as String?;
   final String id, serial, revisionId, state;
-  final String? ownerId, firmwareVersion, hardwareUid;
+  final String? ownerId, firmwareVersion, firmwareSource, hardwareUid;
+  String? get recordedFirmware {
+    final version = firmwareVersion;
+    final source = firmwareSource;
+    if (version == null) return null;
+    return source != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(source)
+        ? '$version · ${source.substring(0, 8)}'
+        : version;
+  }
 }
 
 final class Registry {

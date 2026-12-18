@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "key": "claimed-firmware-update-identity",
+  "revision": 2,
+  "title": "Verify firmware update identity",
+  "purpose": "Verify the running firmware and original device identity over USB.",
+  "checkpoint": "C8.8.5.2",
+  "runner": {
+    "id": "p1.update-identity",
+    "owner": "octatrace-firmware",
+    "source_sha256": "252b49a69d2cdcb95d74520c4149a4ba3126f81589b0bf2054eada0c02a29c77",
+    "transport_sha256": "7ca5b24e2b894a73b892602e7a48009606d766bc049f57dd6c58aaeea915662c",
+    "discovery_sha256": "6cb35107db4ee373ed0e1e0dfdc1bf141e4142e98f9792b5ce1e98afbe809ba2",
+    "usb_lock_sha256": "49a1cc1f1666c84bbc36914ebde2798b2aabf981e633836baf43cc22d5ea8fd1",
+    "control_lock_sha256": "75c05d84b6a52177271902cc916f1a5e594f950218d88d66bd62f825f5b1642c",
+    "additional_files": {
+      "tools/validate_image.py": "46dff930a192f8ee828b206578a238d03f27cf529561cdadd8dd9706251e8a0c",
+      "tools/client_storage_manifest.py": "4349bcb283b8f9ec7b4f25ddca1b0da82c9e373c51517b2aa31cf5007b89defe",
+      "tools/control_storage_manifest.py": "ee8064907cfc42bb13f334abe1a7360d63d06b08be81a6e56334f1dab0eb3fe2",
+      "tools/authority_layout_manifest.py": "4019185cea563cc092f8aa5f9e831aacbb69b8f21f8a2932ad6f7a326d018eab",
+      "tools/credential_layout_manifest.py": "f0e7026373e9b8da62a16885bec99f27a95334109331c0d4c7da41e513f01afc",
+      "contracts/authority-layout/policy.py": "71961b9936da6b67da7c6a650feeea7a90dbd3b7c66f4e9d9d9340178767d8f1",
+      "contracts/credential-layout/policy.py": "c85a2546098c1d487f0b91f2f5ed3bb5f446a78dc3ca680059159551e4947635",
+      "client-storage.lock.json": "b57a8999c8dbfa99e7239a8bd59a1eaefbaa4aa28bfd0355726c121f43b1564b",
+      "authority-layout.lock.json": "324a7d12dc2650154d34aea85372a96a0017d137e2b9a2b68c7bb86e6b549b5e",
+      "authority-storage.lock.json": "50491889bc972202950aae52bcc05860770f780093be7ba51c70b9e1fc7403ff",
+      "credential-layout.lock.json": "20d90cd13aa61a10b2c9f49dc5fa0d009814a98a44c5d68d087a35f38bc4c7d3",
+      "tools/linker/credential_reservation.ld": "632eae7afadb681dd5e6536e66c290791837a2eaad2cd5d9c2cee94e07853201",
+      "tools/credential_inspection.py": "e760705d2659541cf348f788b8ba5578bb38731d2a0ff45c9027f7e532fe29e0",
+      "tools/verify_credential_inspection.py": "565622170a5168a0fa44c68ec2193be88e3969058fd3a320629257148a5f1b4a",
+      "credential-inspection.lock.json": "b843d64dcd323b144d481ec15909eecdd4a556e01531e343e8da5079f5dfd79c",
+      "contracts/credential-inspection/contract.json": "0d05102bf687a659eb65b4cfdb9a364678603fc7eb6921583af06b7710ffe3bf",
+      "contracts/credential-inspection/response.schema.json": "4944740227662b1e86a2d0b0ce2788ecdfefb8c9dcb24ec484a619509a5c7cf3",
+      "contracts/credential-inspection/policy.py": "8ca1f3ca603d418263aa548207ca152d65860a39b2d4f6373c81b835d0860950",
+      "contracts/credential-inspection/vectors.json": "40a3a1f14351c7e86fa1aff62e4480b49b15aa4ed4b4f3e7a034cba8e7078c90",
+      "tools/verify_credential_layout.py": "6fc237c30fda57b4461935b6e580da8e344d7d6e509666bf1172dc9b4145712f",
+      "tools/verify_authority_layout.py": "6158b04d6278b5785d289f6a2e6eddf3054a58528a818a106d52444a0db42bdb",
+      "tools/verify_authority_storage.py": "8d5347e5cc6daf59f21e5b002b44fbf7c5d5c5570b103fa94d5f30f060c776ef",
+      "tools/verify_device_credential.py": "c49836c88bd60e8b96c6d090db361b22bf9a8df8b4d75c2e2ef6ef7cdf1e4136",
+      "tools/verify_device_authority.py": "6ae6200f45c6e8ca9668ab0fe32bf905890f7f264bfd6fce98bd6426a4ee1810",
+      "tools/test_host.py": "eb2573e96196890b055788ec9b193bba7a453c14168544cd020f7b81bfe24dcb",
+      "tools/report_layout_manifest.py": "eddf20a9f5949e00e122df99a0c394c62bf62e4c2a4000ea212efaf0d0869c94",
+      "tools/verify_report_layout.py": "7d14acf2c790140702c2e765754f1b4142c8c0bf56584d2d16240f5bf5799dfd",
+      "contracts/report-layout/policy.py": "400e59486bf01265b5f6a18c886fd0f3e19385cd046c2dbecb3bfc629ceecb54",
+      "tools/core_rework_layout.py": "f009f5cc892774941696f4246a26f1c88c0f3b07858ddc40ad7ca878f2ec3078",
+      "tools/peer_layout_manifest.py": "42155ce43b5b4f223c6e0fd77ed7c3f2255327342c541d283fb2ffdd935dbfaa"
+    }
+  },
+  "capabilities": [
+    "usb.p1.identity-proof"
+  ],
+  "prerequisites": [
+    "Select the provisioned LINK or CORE and connect only that device in normal USB mode."
+  ],
+  "steps": [
+    {
+      "number": 1,
+      "actor": "runner",
+      "evaluation": "automatic",
+      "action": "Read the running build and verify a fresh signed identity proof.",
+      "expected": "The proof binds the selected hardware, original factory key, running build and current boot.",
+      "evidence": [
+        "Verified identity, firmware source, signed challenge and boot"
+      ]
+    }
+  ],
+  "rules": {
+    "pass": "The original factory key verifies a fresh challenge on the selected device.",
+    "fail": "A different or invalid identity, build, challenge or boot stops the update.",
+    "blocked": "Missing pinned dependencies or an unavailable USB target stops the update."
+  }
+}

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../domain/claimed_update.dart';
+import '../domain/provisioning.dart';
 import '../domain/registry.dart';
 import '../domain/workshop_controller.dart';
+import 'firmware_operation_summary.dart';
 
 /// A supervised development-only application update; no provisioning actions.
 class ClaimedUpdatePanel extends StatefulWidget {
@@ -24,6 +26,7 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
   ClaimedUpdateSession? session;
   String? detail;
   bool operatorReady = false;
+  FirmwareBuild? image;
   final folder = TextEditingController();
   String? exported;
 
@@ -33,12 +36,15 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
     super.dispose();
   }
 
-  Future<void> _action(Future<void> Function() operation) async {
+  Future<void> _action(
+    Future<void> Function() operation, {
+    bool refreshRegistry = false,
+  }) async {
     final c = widget.controller;
     setState(() => detail = null);
     await c.action(
       operation,
-      refreshRegistry: false,
+      refreshRegistry: refreshRegistry,
       onError: (error) {
         if (mounted) setState(() => detail = error.toString());
       },
@@ -59,34 +65,82 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
     );
     setState(() => session = next);
     await _action(() async {
-      if (!await next.checkPending()) {
-        await next.preflight(operatorReady: operatorReady);
+      if (!await next.checkPending() &&
+          (!next.usesCatalogue || image != null)) {
+        await next.preflight(operatorReady: operatorReady, image: image);
       }
     });
   }
 
   Future<void> _confirm() async {
-    final target = session!.report!['after_source'] as String;
+    final report = session!.report!;
+    final previous = report['before_source'] as String;
+    final target = report['after_source'] as String;
+    final artifact = report['after_artifact'] as String;
+    final previousBuild = widget.controller.usbInventory?.builds
+        .where(
+          (build) =>
+              build.source == previous && build.role == widget.article.role,
+        )
+        .firstOrNull;
+    final from = FirmwareOperationSummary.buildLabel(
+      previous,
+      version:
+          previousBuild?.version ??
+          (widget.device.firmwareSource == previous
+              ? widget.device.firmwareVersion
+              : null),
+    );
+    final to = FirmwareOperationSummary.buildLabel(
+      target,
+      version: report['after_version'] as String?,
+    );
     final role = widget.article.role.toUpperCase();
     final accepted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (dialog) => AlertDialog(
+        constraints: FirmwareOperationSummary.dialogConstraints,
+        scrollable: true,
         title: Text('Confirm $role firmware update'),
-        content: Text(
-          'Update ${widget.device.serial} to $role build ${target.substring(0, 8)}. '
-          'Connect only this $role and select its USB bootloader. '
-          'The application firmware will be replaced. The update does not '
-          'provision, change ownership or intentionally erase identity, keys, '
-          'bonds or reserved storage. Keep the device connected until the '
-          'identity is checked after reboot.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$role ${widget.device.serial}'),
+            const SizedBox(height: 12),
+            FirmwareOperationSummary(
+              from: from,
+              to: to,
+              operations: const [
+                'Replace the application firmware through the USB bootloader.',
+                'Restart and verify the device identity.',
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'The update preserves identity, keys, bonds, ownership and reserved storage.',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Keep only this $role connected until Workshop verifies it after restart.',
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Artifact SHA-256',
+              style: Theme.of(dialog).textTheme.labelLarge,
+            ),
+            SelectableText(artifact),
+          ],
         ),
         actions: [
           TextButton(
+            style: FirmwareOperationSummary.cancelStyle(dialog),
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Keep unchanged'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FirmwareOperationSummary.confirmStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: const Text('Confirm firmware update'),
           ),
@@ -94,16 +148,38 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
       ),
     );
     if (accepted == true && mounted) {
-      await _action(() => session!.install(confirmed: true));
+      final c = widget.controller;
+      c.installedFirmware = null;
+      await _action(() async {
+        try {
+          await session!.install(confirmed: true);
+        } finally {
+          final saved = session!.report;
+          if (saved?['after_proof'] != null &&
+              mounted &&
+              c.access == Access.ready) {
+            c.installedFirmware = (
+              deviceId: widget.device.id,
+              hardware: widget.device.hardwareUid!,
+              source: saved!['after_source'] as String,
+              version: saved['after_version'] as String?,
+            );
+          }
+        }
+      }, refreshRegistry: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final phase = session?.phase ?? 'new';
-    final saved = session?.report ?? session?.priorPending;
+    final saved = session?.priorPending ?? session?.report;
     final c = widget.controller;
     final role = widget.article.role.toUpperCase();
+    final catalogue = c.useFirmwareCatalogue || session?.usesCatalogue == true;
+    final builds =
+        c.usbInventory?.builds.where((b) => b.role == widget.article.role) ??
+        const <FirmwareBuild>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -117,6 +193,37 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
         if (phase == 'new' ||
             phase == 'preflight_failed' ||
             phase == 'cancelled_before_write') ...[
+          if (catalogue) ...[
+            OutlinedButton(
+              onPressed: c.busy
+                  ? null
+                  : () => c.discoverUsb(
+                      device: widget.device,
+                      article: widget.article,
+                    ),
+              child: const Text('Refresh USB and firmware'),
+            ),
+            DropdownButtonFormField<FirmwareBuild>(
+              key: ValueKey('claimed-image-${c.usbInventory?.hashCode}'),
+              initialValue: builds
+                  .where(
+                    (b) =>
+                        b.source == image?.source &&
+                        b.artifact == image?.artifact,
+                  )
+                  .firstOrNull,
+              decoration: const InputDecoration(
+                labelText: 'Qualified firmware image',
+              ),
+              items: [
+                for (final build in builds)
+                  DropdownMenuItem(value: build, child: Text(build.label)),
+              ],
+              onChanged: c.busy
+                  ? null
+                  : (value) => setState(() => image = value),
+            ),
+          ],
           CheckboxListTile(
             value: operatorReady,
             onChanged: c.busy
@@ -202,14 +309,18 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
                         const Text(
                           'The original identity and claim were verified.',
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          session!.guide['scope'].toString().contains(
-                                'confirmation storage',
-                              )
-                              ? 'Next: open Test bench and select Inspect confirmation storage.'
-                              : 'Next: open Test bench to inspect the credential reservation.',
-                        ),
+                        if (saved['registry_challenge'] != null)
+                          const Text('The device registry is updated.'),
+                        if (!session!.usesCatalogue) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            session!.guide['scope'].toString().contains(
+                                  'confirmation storage',
+                                )
+                                ? 'Next: open Test bench and select Inspect confirmation storage.'
+                                : 'Next: open Test bench to inspect the credential reservation.',
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -225,6 +336,59 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
           const Text(
             'Update needs review. Keep the saved attempt; do not retry the write automatically.',
           ),
+        if (session?.canReviewInterrupted == true)
+          OutlinedButton(
+            onPressed: c.busy
+                ? null
+                : () => _action(
+                    session!.reviewInterrupted,
+                    refreshRegistry: true,
+                  ),
+            child: const Text('Verify installed firmware and resolve update'),
+          ),
+        if (session?.canReviewRecovered == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton(
+              onPressed: c.busy
+                  ? null
+                  : () => _action(
+                      () => session!.reviewInterrupted(recovered: true),
+                    ),
+              child: const Text(
+                'Verify recovered firmware and close prior update',
+              ),
+            ),
+          ),
+        if (session?.canSyncRegistry == true) ...[
+          const Text(
+            'Firmware verified on the device. Registry confirmation is pending.',
+          ),
+          OutlinedButton(
+            onPressed: c.busy
+                ? null
+                : () => _action(session!.syncRegistry, refreshRegistry: true),
+            child: const Text('Retry registry confirmation'),
+          ),
+        ],
+        if (phase == 'reviewed_after_write' ||
+            phase == 'superseded_after_write') ...[
+          Text(
+            phase == 'superseded_after_write'
+                ? 'Recovered firmware verified over USB. The original interrupted update is saved.'
+                : 'The target firmware and original identity are verified. The interrupted update is saved.',
+          ),
+          OutlinedButton(
+            onPressed: c.busy
+                ? null
+                : () => setState(() {
+                    session = null;
+                    operatorReady = false;
+                    image = null;
+                  }),
+            child: const Text('Start another firmware update'),
+          ),
+        ],
         if (detail != null) ...[
           const SizedBox(height: 12),
           SelectableText(detail!),
@@ -243,9 +407,19 @@ class _ClaimedUpdatePanelState extends State<ClaimedUpdatePanel> {
                 subtitle: Text(saved['before_source'] as String),
               ),
               ListTile(
-                title: const Text('After firmware'),
+                title: const Text('Target firmware'),
                 subtitle: Text(saved['after_source'] as String),
               ),
+              if (saved['phase'] == 'superseded_after_write')
+                ListTile(
+                  title: const Text('Verified recovery firmware'),
+                  subtitle: Text(
+                    FirmwareOperationSummary.buildLabel(
+                      saved['review']['identity_proof']['build'] as String,
+                      version: saved['review']['recovered_version'] as String,
+                    ),
+                  ),
+                ),
               TextField(
                 controller: folder,
                 decoration: const InputDecoration(

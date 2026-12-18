@@ -23,6 +23,7 @@ import 'widget_test.dart' as fixtures;
 class BenchGuideAssets extends CachingAssetBundle {
   final Map<String, Future<String>> guides = {
     for (final file in [
+      'assets/bench/c884-link-core-discovery.v3.txt',
       'assets/bench/c841-phone-link-discovery.v1.txt',
       'assets/bench/c842-phone-link-identity.v1.txt',
       'assets/bench/c843-phone-link-proof.v1.txt',
@@ -172,6 +173,41 @@ void main() {
     expect(controller.bench!.report, isNull);
   });
 
+  testWidgets('C8.8.4 guide ties the phone action to the selected CORE', (
+    t,
+  ) async {
+    await show(t);
+    await tap(t, 'Verify live LINK–CORE Bluetooth discovery · revision 3');
+    expect(find.textContaining('Workshop 0.4.2 build 56'), findsOneWidget);
+    expect(find.textContaining('Find CORE for bench test'), findsOneWidget);
+    expect(
+      find.textContaining('LINK verified the selected CORE credential.'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('cancelled search gives no late match'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('record the attempt as blocked'),
+      findsOneWidget,
+    );
+    expect(controller.bench!.report, isNull);
+  });
+
+  testWidgets('an empty registry leaves device selection unavailable', (
+    t,
+  ) async {
+    f.gateway.loadOverride = () =>
+        Registry.fromJson({'articles': [], 'devices': [], 'runs': []});
+    await show(t);
+    expect(find.text('No device available'), findsOneWidget);
+    expect(
+      find.text('A provisioned registry device is required.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'local LINK identity guide includes the scan and reconnect evidence',
     (t) async {
@@ -268,7 +304,7 @@ void main() {
       '$mode shows a separate enabled confirmation during the running action',
       (t) async {
         f.installation = BenchDefinition.fromSnapshot(
-          File(BenchDefinition.installationAsset).readAsStringSync(),
+          File(BenchDefinition.installationV3Asset).readAsStringSync(),
         );
         f.intentStop = BenchDefinition.fromSnapshot(
           File(BenchDefinition.intentStopAsset).readAsStringSync(),
@@ -381,6 +417,10 @@ void main() {
         if (mode == 'authority') {
           await tap(t, 'I reviewed the results');
           expect(controller.bench!.report!['outcome'], 'Awaiting export');
+        } else if (mode == 'install') {
+          expect(find.text('I restarted the device normally'), findsOneWidget);
+          expect(find.text('Check after restart'), findsOneWidget);
+          expect(find.text('Save observation'), findsNothing);
         }
       },
     );
@@ -934,6 +974,41 @@ void main() {
     await tap(t, 'USB connected · run diagnostics');
     expect(find.text('hash · true'), findsOneWidget);
     expect(find.textContaining('777 words'), findsOneWidget);
+    await tap(t, 'I reviewed the results');
+    expect(controller.bench!.report!['steps'][5]['status'], 'Passed');
+  });
+
+  testWidgets('CORE setup readback shows the committed assignment for review', (
+    t,
+  ) async {
+    f.gateway.product = 'Core';
+    f.coreSetupReadback = BenchDefinition.fromSnapshot(
+      File(BenchDefinition.coreSetupReadbackAsset).readAsStringSync(),
+    );
+    final link = 'ab' * 16, grant = 'cd' * 32;
+    f.authorityReader = (account, read, key, {onDiagnostic}) async {
+      expect(read.build, f.coreSetupReadback!.builds.single);
+      return {
+        'outcome': 'passed',
+        'setup': {
+          'core': read.device.id.replaceAll('-', ''),
+          'link': link,
+          'grant_revision': 1,
+          'core_ownership_sha256': '12' * 32,
+          'link_ownership_sha256': '34' * 32,
+          'grant_sha256': grant,
+        },
+      };
+    };
+    await show(t);
+    await t.tap(find.byType(DropdownButton<BenchDefinition>).first);
+    await t.pumpAndSettle();
+    await tap(t, 'Verify installed CORE setup');
+    await tap(t, 'Start guided test');
+    await tap(t, 'USB connected · run diagnostics');
+    expect(find.text('CORE setup · Ready'), findsOneWidget);
+    expect(find.textContaining('LINK UUID · $link'), findsOneWidget);
+    expect(find.textContaining('Grant SHA-256 · $grant'), findsOneWidget);
     await tap(t, 'I reviewed the results');
     expect(controller.bench!.report!['steps'][5]['status'], 'Passed');
   });

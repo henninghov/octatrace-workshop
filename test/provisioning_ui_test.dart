@@ -115,6 +115,48 @@ void main() {
     await select(t, 2, p.build.label);
   }
 
+  testWidgets(
+    'report storage activation confirms the selected device in normal USB mode',
+    (t) async {
+      c.dispose();
+      final operator = p.FirstSetupGateway();
+      c = WorkshopController(
+        operator,
+        f.Runner(),
+        MemoryEvidence(),
+        provisioner: p.FirstSetupRunner(),
+        idFactory: () => p.requestId,
+      );
+      await show(t);
+      await choose(t, mode: 'bootloader');
+      final action = find.widgetWithText(
+        OutlinedButton,
+        'Activate report storage',
+      );
+      expect(t.widget<OutlinedButton>(action).onPressed, isNull);
+      await select(t, 1, 'Synthetic LINK · app');
+      await t.ensureVisible(action);
+      await t.tap(action);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Verify report storage'), findsOneWidget);
+      expect(find.textContaining('Device D000000000001'), findsOneWidget);
+      await t.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await t.pumpAndSettle();
+      expect(operator.reportReleases, 0);
+      await t.tap(action);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(find.text('Prepare and verify'));
+      await t.pumpAndSettle();
+      expect(operator.reportReleases, 1);
+      expect(
+        find.text('Report storage verified after restart.'),
+        findsOneWidget,
+      );
+    },
+  );
+
   void usePreparationRunner() {
     c.dispose();
     runner = PreparationRunner();
@@ -136,6 +178,49 @@ void main() {
       )
       .style!
       .color!;
+  testWidgets(
+    'first-setup storage prompts only for the selected device in normal USB mode',
+    (t) async {
+      c.dispose();
+      final operator = p.FirstSetupGateway();
+      gateway = operator;
+      runner = p.FirstSetupRunner();
+      c = WorkshopController(
+        operator,
+        f.Runner(),
+        MemoryEvidence(),
+        provisioner: runner,
+        idFactory: () => p.requestId,
+      );
+      await show(t);
+      await choose(t, mode: 'bootloader');
+      final prepare = find.widgetWithText(
+        OutlinedButton,
+        'Prepare first-setup storage',
+      );
+      expect(t.widget<OutlinedButton>(prepare).onPressed, isNull);
+      await select(t, 1, 'Synthetic LINK · app');
+      await t.ensureVisible(prepare);
+      await t.tap(prepare);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      final dialog = find.byType(AlertDialog);
+      expect(find.text('Initialize first-setup storage'), findsOneWidget);
+      expect(find.textContaining('D000000000001'), findsWidgets);
+      await t.tap(find.descendant(of: dialog, matching: find.text('Cancel')));
+      await t.pumpAndSettle();
+      expect(operator.releases, 0);
+      await t.tap(prepare);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.tap(
+        find.descendant(of: dialog, matching: find.text('Prepare and verify')),
+      );
+      await t.pumpAndSettle();
+      expect(operator.releases, 1);
+      expect(dialog, findsNothing);
+    },
+  );
   testWidgets(
     'control storage uses a separate confirmation and protects identity',
     (t) async {

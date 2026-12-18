@@ -1,0 +1,15 @@
+C8.8.4 · Verify live LINK–CORE Bluetooth discovery · Revision 3
+
+Use the signed Octatrace 0.1.0 build 7 iPhone bench app, Workshop 0.4.2 build 56 and the qualified LINK and CORE 0.4.2 images from e5694aef. For an already claimed LINK, run Update the claimed LINK to C8.8.4 firmware. It checks the starting build 94e53492 before installing e5694aef. Use normal USB for the signed preflight and bootloader only when Workshop prompts. Confirm that the selected CORE has verified first-setup storage and its original factory credential, and that the approved CORE–LINK association has issued signed records for both devices. If the matching build set or verified setup context is unavailable, record the attempt as blocked.
+
+1. Open a private attempt record. Record this guide revision and SHA-256, the phone and Workshop build IDs, both firmware source IDs and UF2 hashes, and the device fixture results. On the iPhone, connect to the selected LINK over Bluetooth. Start CORE normally and record the start of its five-minute advertising window.
+
+2. In Octatrace, open the selected CORE’s details and choose Find CORE for bench test. Expect “LINK verified the selected CORE credential.” Keep the phone connected only to LINK. Record the positive result and its timing.
+
+3. Turn the selected CORE off and repeat the search with that CORE still selected. If a compatible and approved different CORE is available, have it advertise during the search. Expect “The search ended without a matching CORE.” Record a missing CORE separately from a wrong candidate. Record a missing alternate fixture as skipped for the wrong-target case.
+
+4. With the selected CORE off, open another search and choose Cancel while it is pending. Power the same CORE on. Confirm the cancelled search gives no late match. Start a fresh search and verify a match. The phone should remain connected to LINK.
+
+5. Keep CORE powered for more than five minutes from the start of its current advertising window. A new search should end without a matching CORE. Restart CORE normally and make a separate attempt. Expect a new match only if first-setup storage still qualifies.
+
+Save the timings, outcome and sanitized diagnostics for each attempt. Keep QR contents, passkeys and credential bytes out of the record. This guide records tester observations. The passive packet capture belongs to C8.8.3.

@@ -72,6 +72,8 @@ class BenchFixture {
   StartupDiagnosticsReader? startupDiagnosticsReader;
   BenchDefinition? cryptoProbe, paired;
   InspectionReader? cryptoProbeReader;
+  BenchDefinition? coreSetupReadback;
+  InspectionReader? authorityReader;
   BenchDefinition? delivery;
   BenchDefinition? installation, intentStop, preparation, authorityPreparation;
   InstallationReader? installReader;
@@ -130,6 +132,8 @@ class BenchFixture {
     pairedDefinition: paired,
     cryptoProbeDefinition: cryptoProbe,
     readCryptoProbe: cryptoProbeReader,
+    coreSetupReadbackDefinition: coreSetupReadback,
+    readAuthority: authorityReader,
     deliveryDefinition: delivery,
     installationDefinition: installation,
     intentStopDefinition: intentStop,

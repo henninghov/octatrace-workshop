@@ -8,8 +8,8 @@ import runpy
 import subprocess
 
 INVENTORY = {'profile.json', 'record.schema.json', 'codec.py', 'reference.mjs', 'vectors.json'}
-PROFILE_SHA256 = '3da9a73abfa2dd4b3d011d4c3eb255dd4a840d947d60bbafb549f7087538a563'
-SCHEMA_SHA256 = '4f79a1d24d37a7ebb482130c53c05e9880522bb9d554506140a479684eb036ac'
+PROFILE_SHA256 = 'f19d387e048600a658ff27073ba95df7f8943d4efb9d4de94162dc779158c62f'
+SCHEMA_SHA256 = '236f9d39dae39fb69dbe900bcf72d2b2542d2107180b9c29b41a8e8080db9d93'
 
 
 def verify(root):

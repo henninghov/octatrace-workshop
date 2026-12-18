@@ -1,7 +1,7 @@
 name: octatrace_workshop
 description: Octatrace device preparation and diagnostics for macOS.
 publish_to: none
-version: 0.1.0+1
+version: 0.4.2+56
 environment:
   sdk: '>=3.13.5 <3.14.0'
   flutter: '>=3.47.6 <3.48.0'
@@ -38,6 +38,11 @@ flutter:
     - assets/bench/provisioned-identity.v1.json
     - assets/bench/provisioned-identity.v2.json
     - assets/bench/credential-inspection.v1.json
+    - assets/bench/credential-inspection.v2.json
+    - assets/bench/update-identity.v1.json
+    - assets/bench/update-identity.v2.json
+    - assets/bench/update-identity.v3.json
+    - assets/bench/update-identity.v4.json
     - assets/bench/credential-readiness.v1.json
     - assets/bench/credential-readiness.v2.json
     - assets/bench/startup-diagnostics.v1.json
@@ -47,11 +52,26 @@ flutter:
     - assets/bench/c83-rtc2-observation.v1.json
     - assets/bench/c83-rtc2-observation.v2.json
     - assets/bench/c852-authority-inspection.v1.json
+    - assets/bench/c8851-core-setup-readback.v1.json
+    - assets/bench/c8851-core-setup-readback.v2.json
+    - assets/bench/c8851-core-setup-readback.v3.json
+    - assets/bench/c883-factory-authority-inspection.v1.json
+    - assets/bench/c883-factory-authority-inspection.v2.json
+    - assets/bench/c883-factory-authority-inspection.v3.json
+    - assets/bench/c883-factory-authority-inspection.v4.json
+    - assets/bench/c883-factory-authority-inspection.v5.json
+    - assets/bench/factory_authority_reconciliation.py
     - assets/bench/c862-report-inspection.v1.json
     - assets/bench/c865-peer-inspection.v1.json
     - assets/bench/c865-peer-inspection.v2.json
+    - assets/bench/c865-peer-inspection.v3.json
+    - assets/bench/c865-peer-inspection.v4.json
+    - assets/bench/c865-peer-inspection.v5.json
+    - assets/bench/c865-peer-inspection.v6.json
+    - assets/bench/c865-peer-inspection.v7.json
     - assets/bench/c853-authority-preparation.v1.json
     - assets/bench/c83-permanent-peer-handshake.v1.json
+    - assets/bench/c884-link-core-discovery.v3.txt
     - assets/bench/c841-phone-link-discovery.v1.txt
     - assets/bench/c842-phone-link-identity.v1.txt
     - assets/bench/c843-phone-link-proof.v1.txt
@@ -62,6 +82,10 @@ flutter:
     - assets/bench/credential-delivery.v1.json
     - assets/bench/credential-installation.v1.json
     - assets/bench/credential-installation.v2.json
+    - assets/bench/credential-installation.v3.json
+    - assets/bench/credential-installation.v4.json
+    - assets/bench/credential-installation.v5.json
+    - assets/bench/credential-installation.v6.json
     - assets/bench/credential-intent-stop.v1.json
     - assets/bench/credential-intent-stop.v2.json
     - assets/bench/credential-preparation.v1.json
@@ -82,9 +106,14 @@ flutter:
     - assets/bench/claimed-firmware-update.v13.json
     - assets/bench/claimed-firmware-update.v14.json
     - assets/bench/claimed-firmware-update.v15.json
+    - assets/bench/claimed-firmware-update.v16.json
+    - assets/bench/claimed-firmware-update.v17.json
+    - assets/bench/claimed-firmware-update.v18.json
     - assets/bench/claimed-link-firmware-update.v1.json
     - assets/bench/claimed-link-firmware-update.v2.json
     - assets/bench/claimed-link-firmware-update.v3.json
+    - assets/bench/claimed-link-firmware-update.v4.json
+    - assets/bench/claimed-link-firmware-update.v5.json
   fonts:
     - family: Excon
       fonts:

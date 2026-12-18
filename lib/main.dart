@@ -45,6 +45,9 @@ Future<void> main() async {
   final authorityGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.authorityAsset),
   );
+  final factoryAuthorityGuide = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.factoryAuthorityAsset),
+  );
   final reportGuide = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.reportAsset),
   );
@@ -57,7 +60,10 @@ Future<void> main() async {
   final provisioner = ProcessProvisioningRunner(
     firmware,
     evidenceRoot,
-    factoryInspectionGuide: authorityGuide,
+    factoryInspectionGuide: factoryAuthorityGuide,
+    factoryReconciliationProgram: await rootBundle.loadString(
+      'assets/bench/factory_authority_reconciliation.py',
+    ),
     updateProofProgram: await rootBundle.loadString(
       'assets/bench/claimed_update_proof.py',
     ),
@@ -66,7 +72,10 @@ Future<void> main() async {
     await rootBundle.loadString(BenchDefinition.asset),
   );
   final inspectionDefinition = BenchDefinition.fromSnapshot(
-    await rootBundle.loadString(BenchDefinition.inspectionAsset),
+    await rootBundle.loadString(BenchDefinition.inspectionV2Asset),
+  );
+  final updateIdentityDefinition = BenchDefinition.fromSnapshot(
+    await rootBundle.loadString(BenchDefinition.updateIdentityAsset),
   );
   final readinessDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.readinessAsset),
@@ -93,6 +102,21 @@ Future<void> main() async {
       configured &&
       firmware.isNotEmpty &&
       await provisioner.supportsAuthorityInspection(authorityGuide);
+  BenchDefinition? coreSetupReadbackGuide;
+  if (configured && firmware.isNotEmpty) {
+    for (final asset in [
+      BenchDefinition.coreSetupReadbackAsset,
+      BenchDefinition.legacyCoreSetupReadbackAsset,
+    ]) {
+      final guide = BenchDefinition.fromSnapshot(
+        await rootBundle.loadString(asset),
+      );
+      if (await provisioner.supportsAuthorityInspection(guide)) {
+        coreSetupReadbackGuide = guide;
+        break;
+      }
+    }
+  }
   final reportAvailable =
       configured &&
       firmware.isNotEmpty &&
@@ -103,8 +127,6 @@ Future<void> main() async {
           peerInspectionGuide,
         ])
       : null;
-  final startupAvailable = peerGuide?.observesAuthorityStartup == true;
-  final peerAvailable = peerGuide != null;
   final rtc2Definition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.rtc2Asset),
   );
@@ -115,31 +137,13 @@ Future<void> main() async {
     await rootBundle.loadString(BenchDefinition.deliveryAsset),
   );
   final installationDefinition = BenchDefinition.fromSnapshot(
-    await rootBundle.loadString(BenchDefinition.installationAsset),
+    await rootBundle.loadString(BenchDefinition.installationV6Asset),
   );
   final intentStopDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.intentStopAsset),
   );
   final preparationDefinition = BenchDefinition.fromSnapshot(
     await rootBundle.loadString(BenchDefinition.preparationAsset),
-  );
-  final updateGuide = await rootBundle.loadString(
-    startupAvailable
-        ? 'assets/bench/claimed-firmware-update.v15.json'
-        : peerAvailable
-        ? 'assets/bench/claimed-firmware-update.v14.json'
-        : reportAvailable
-        ? 'assets/bench/claimed-firmware-update.v13.json'
-        : authorityAvailable
-        ? 'assets/bench/claimed-firmware-update.v12.json'
-        : 'assets/bench/claimed-firmware-update.v11.json',
-  );
-  final linkUpdateGuide = await rootBundle.loadString(
-    startupAvailable
-        ? 'assets/bench/claimed-link-firmware-update.v3.json'
-        : peerAvailable
-        ? 'assets/bench/claimed-link-firmware-update.v2.json'
-        : 'assets/bench/claimed-link-firmware-update.v1.json',
   );
   final firmwareTestAdapter = await rootBundle.loadString(
     'tools/firmware_test_adapter.py',
@@ -172,7 +176,14 @@ Future<void> main() async {
                   ? ''
                   : '$firmware/build/test-venv/bin/python',
               firmwareFonts: firmwareFonts,
-              supportsClaimedLinkUpdate: peerAvailable || reportAvailable,
+              supportsClaimedLinkUpdate: firmware.isNotEmpty,
+              useFirmwareCatalogue: true,
+              readFirmwareProof: (account, selection) =>
+                  provisioner.proveUpdateIdentity(
+                    account,
+                    selection,
+                    updateIdentityDefinition,
+                  ),
               claimedUpdateFactory: (account, device, article, current) =>
                   ClaimedUpdateSession(
                     account: account,
@@ -182,16 +193,8 @@ Future<void> main() async {
                     runner: provisioner,
                     prove: provisioner.proveUpdateIdentity,
                     store: journal,
-                    definition:
-                        peerGuide ??
-                        (reportAvailable
-                            ? reportGuide
-                            : authorityAvailable
-                            ? authorityGuide
-                            : inspectionDefinition),
-                    guideSnapshot: article.role == 'Link'
-                        ? linkUpdateGuide
-                        : updateGuide,
+                    definition: updateIdentityDefinition,
+                    updateRegistry: gateway,
                     newId: newRequestId,
                     now: DateTime.now,
                     workshopFingerprint: workshopBundleFingerprint,
@@ -219,6 +222,7 @@ Future<void> main() async {
                 recoveryDefinition: recoveryDefinition,
                 readPair: provisioner.readPairedHandshake,
                 authorityDefinition: authorityAvailable ? authorityGuide : null,
+                coreSetupReadbackDefinition: coreSetupReadbackGuide,
                 authorityPreparationDefinition: authorityPreparation,
                 readAuthority: provisioner.readAuthority,
                 reportDefinition: reportAvailable ? reportGuide : null,

@@ -6,7 +6,7 @@ from pathlib import Path
 import runpy
 
 PROFILE = 'octatrace-setup-bluetooth'
-MANIFEST_SHA256 = 'fdb09f53317449950b36ea0dfe4aace20856332a9a1790d647aad783f6641677'
+MANIFEST_SHA256 = 'ac7d0de004133788b6f806b07398f98028b66588c381a5ff2f2be5eb5c2f6fac'
 
 
 def check(ok, detail):
@@ -43,6 +43,14 @@ def verify(root):
     ref = runpy.run_path(str(folder / 'reference.py'))
     operations = {int(code): (spec['route'], spec['required']) for code, spec in profile['operations'].items()}
     check(operations == ref['OPERATIONS'], 'operation capabilities')
+    install_bit = profile['features']['authority_install']
+    check(install_bit == ref['AUTHORITY_INSTALL'], 'installation capability')
+    check({str(code): operations[code][1] | install_bit for code in ref['INSTALL_OPERATIONS']} ==
+          profile['authority_install']['extended_masks'], 'installation masks')
+    ordered_bit = profile['features']['ordered_install']
+    check(ordered_bit == ref['ORDERED_INSTALL'], 'ordered installation capability')
+    check({str(code): operations[code][1] | install_bit | ordered_bit for code in ref['ORDERED_OPERATIONS']} ==
+          profile['authority_install']['ordered_masks'], 'ordered installation masks')
     for case in vectors['exchanges']:
         offer = bytes.fromhex(case['hello'])
         try:
@@ -55,6 +63,12 @@ def verify(root):
     ticket = ref['Selection'](1, ref['PHONE_LINK'], 2, 2)
     for name, kind in [('request', ref['FIND']), ('matched', ref['CANDIDATE_MATCHES']), ('ended', ref['SEARCH_ENDED'])]:
         check(ref['target_message'](ticket, kind, target['target']).hex() == target[name], name)
+    ordered = vectors['ordered_result']
+    relay = ref['Selection'](1, ref['PHONE_LINK'], 3, 3, authority_install=True, ordered_install=True)
+    check(ref['ordered_install_result'](relay, ordered['delivery']).hex() == ordered['verified'], 'ordered result')
+    direct = vectors['link_ordered_result']
+    link = ref['Selection'](1, ref['PHONE_LINK'], 5, 3, authority_install=True, ordered_install=True)
+    check(ref['link_install_result'](link, direct['delivery']).hex() == direct['verified'], 'ordered LINK result')
     return {'profile': PROFILE, 'version': 1, 'manifest_sha256': MANIFEST_SHA256,
             'exchanges': len(vectors['exchanges']), 'target_messages': 3, 'level': 'host contract', 'result': 'pass'}
 

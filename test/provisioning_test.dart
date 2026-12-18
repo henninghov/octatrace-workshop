@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:octatrace_workshop/domain/provisioning.dart';
 import 'package:octatrace_workshop/domain/registry.dart';
@@ -69,6 +70,8 @@ class SetupRunner implements ProvisioningRunner {
   Completer<Json>? heldInventory, heldInstall;
   Object? failure;
   String authorityState = 'blank', authorityBoot = '2' * 32;
+  String controlStatus = 'ready', controlBoot = '1' * 32;
+  bool initializedEmpty = false;
   Json? authoritySelection;
   bool cancelFails = false, absent = false;
   int cancels = 0;
@@ -93,11 +96,21 @@ class SetupRunner implements ProvisioningRunner {
       'inspect-control-storage',
       'prepare-control-storage',
     }.contains(command)) {
+      if (command == 'inspect-control-storage') {
+        return {
+          ...preparationJson(parameters, status: controlStatus),
+          'boot': controlBoot,
+        };
+      }
       return preparationJson(parameters);
     }
     if (command == 'factory-authority-inspection') {
       authoritySelection = parameters;
-      return {'classification': authorityState, 'boot': authorityBoot};
+      return {
+        'classification': authorityState,
+        'boot': authorityBoot,
+        if (initializedEmpty) 'initialized_empty': true,
+      };
     }
     if (command == 'install') {
       return heldInstall == null ? {'installed': true} : heldInstall!.future;
@@ -115,7 +128,7 @@ class SetupRunner implements ProvisioningRunner {
 class SetupGateway extends f.Gateway implements ProvisioningGateway {
   final begins = <String>[];
   int completes = 0;
-  String? state, hw;
+  String? state, hw, publicKey;
   String product = 'Link';
   bool completed = false, loadFails = false, deny = false;
   String? mismatch;
@@ -174,7 +187,7 @@ class SetupGateway extends f.Gateway implements ProvisioningGateway {
     'source': build.source,
     'artifact': build.artifact,
     'challenge': 'c' * 64,
-    'public_key': null,
+    'public_key': publicKey,
     'state': completed ? 'completed' : 'started',
     'report': report ?? proof(),
     ?mismatch: 'conflict',
@@ -202,6 +215,128 @@ class SetupGateway extends f.Gateway implements ProvisioningGateway {
     await heldComplete?.future;
     completed = true;
     this.report = report;
+  }
+}
+
+final class FirstSetupGateway extends SetupGateway
+    implements FactoryStorageGateway {
+  FirstSetupGateway() {
+    state = 'provisioned';
+    hw = hardware;
+  }
+  static final key = '04${'aa' * 64}';
+  int releases = 0;
+
+  @override
+  Future<Registry> load() async {
+    final registry = await super.load();
+    final device = registry.devices.single;
+    final article = registry.articles.single;
+    Json verified(String boot) => {
+      'state': 'ready',
+      'device_id': device.id,
+      'serial': device.serial,
+      'article_id': article.articleId,
+      'article_revision_id': article.id,
+      'hardware': device.hardwareUid,
+      'role': article.role,
+      'boot': boot,
+      'public_key': key,
+    };
+    registry.runs.add({
+      'event_type': 'provisioned',
+      'device_id': device.id,
+      'report': {
+        'algorithm': 'P256-SHA256',
+        'public_key_sha256': sha256.convert([
+          4,
+          ...List.filled(64, 0xaa),
+        ]).toString(),
+        'verification': {
+          'before': verified('aa' * 16),
+          'after': verified('bb' * 16),
+        },
+      },
+    });
+    return registry;
+  }
+
+  @override
+  Future<String> releaseFirstSetup(
+    String deviceId,
+    String review, {
+    bool reports = false,
+  }) async {
+    expect(deviceId, f.device);
+    expect(review, 'd' * 596);
+    if (reports) reportReleases++;
+    releases++;
+    return 'ac' * 160;
+  }
+
+  int reportReleases = 0;
+}
+
+final class FirstSetupRunner extends SetupRunner
+    implements FactoryStorageRunner {
+  String scenario = 'verified';
+
+  @override
+  Future<Json> initializeFirstSetup(
+    String account,
+    Json selection,
+    String attemptId,
+    Future<Json> Function(Json review) confirm, {
+    bool reports = false,
+  }) async {
+    expect(account, f.actor);
+    expect(attemptId, requestId);
+    expect(selection, {
+      'serial': 'D000000000001',
+      'device_id': f.device,
+      'article_id': 'article',
+      'article_revision_id': f.revision,
+      'role': 'Link',
+      'hardware': hardware,
+      'public_key': FirstSetupGateway.key,
+      'source': build.source,
+      'artifact': build.artifact,
+    });
+    final reply = await confirm({
+      'review_token': scenario == 'bad review' ? 'invalid' : 'a' * 64,
+      'review': 'd' * 596,
+      if (reports) ...{
+        'activation_id': scenario == 'bad activation' ? 'invalid' : 'ab' * 32,
+        'boot': '11' * 16,
+        'state': scenario == 'ready' ? 3 : 1,
+      },
+    });
+    if (reply['confirm'] == false) {
+      expect(reply, {'confirm': false, 'review_token': 'a' * 64});
+      return {'attempt_id': attemptId, 'cancelled': true, 'passed': false};
+    }
+    expect(reply, {
+      'confirm': true,
+      'review_token': 'a' * 64,
+      if (scenario != 'ready') 'release': 'ac' * 160,
+    });
+    return {
+      'attempt_id': scenario == 'wrong attempt' ? 'wrong' : attemptId,
+      'passed': true,
+      'restart': {
+        if (reports)
+          'activation': {
+            'state': 3,
+            'activation_id':
+                (scenario == 'changed activation' ? 'ba' : 'ab') * 32,
+            'boot': (scenario == 'same boot' ? '11' : '12') * 16,
+          },
+        'startup': {
+          'peer': 4,
+          'journal': scenario == 'unverified restart' ? 1 : 4,
+        },
+      },
+    };
   }
 }
 
@@ -239,6 +374,102 @@ void main() {
     c.dispose();
     await c.closed;
     await tmp.delete(recursive: true);
+  });
+
+  test('first-setup preparation verifies the release, attempt and restarted stores', () async {
+    final operator = FirstSetupGateway();
+    final storage = FirstSetupRunner();
+    final controller = WorkshopController(
+      operator,
+      f.Runner(),
+      journal,
+      provisioner: storage,
+      idFactory: () => requestId,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await controller.closed;
+    });
+    await f.signIn(controller);
+    final device = controller.registry!.devices.single;
+    final article = controller.registry!.articles.single;
+    final stages = <String>[];
+    controller.addListener(() {
+      final stage = controller.provisioningStage;
+      if (stage != null) stages.add(stage);
+    });
+    for (final (scenario, expected, releases) in [
+      ('wrong USB mode', 'matching provisioned development device', 0),
+      ('bad review', 'review did not verify', 0),
+      ('cancel', null, 0),
+      ('wrong attempt', 'did not match this attempt', 1),
+      ('unverified restart', 'did not verify after restart', 2),
+      ('verified', null, 3),
+    ]) {
+      storage.scenario = scenario;
+      await controller.prepareFirstSetup(
+        device,
+        article,
+        scenario == 'wrong USB mode'
+            ? UsbTarget.fromJson(targetJson('bootloader'))
+            : target,
+        build,
+        () async => scenario != 'cancel',
+      );
+      if (expected == null) {
+        expect(controller.message, isNull);
+      } else {
+        expect(controller.message, contains(expected));
+      }
+      expect(operator.releases, releases);
+    }
+    expect(
+      stages,
+      containsAllInOrder([
+        'First-setup preparation cancelled.',
+        'First-setup storage verified after restart.',
+      ]),
+    );
+  });
+
+  test('report storage needs the same activation on a new boot and skips signing ready copies', () async {
+    final operator = FirstSetupGateway();
+    final storage = FirstSetupRunner();
+    final controller = WorkshopController(
+      operator,
+      f.Runner(),
+      journal,
+      provisioner: storage,
+      idFactory: () => requestId,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await controller.closed;
+    });
+    await f.signIn(controller);
+    final device = controller.registry!.devices.single;
+    final article = controller.registry!.articles.single;
+    for (final (scenario, error, releases) in [
+      ('bad activation', 'review did not verify', 0),
+      ('cancel', null, 0),
+      ('same boot', 'did not verify after restart', 1),
+      ('changed activation', 'did not verify after restart', 2),
+      ('verified', null, 3),
+      ('ready', null, 3),
+    ]) {
+      storage.scenario = scenario;
+      await controller.prepareFirstSetup(
+        device,
+        article,
+        target,
+        build,
+        () async => scenario != 'cancel',
+        reports: true,
+      );
+      expect(controller.message, error == null ? isNull : contains(error));
+      expect(operator.reportReleases, releases);
+      expect(operator.releases, releases);
+    }
   });
 
   test(
@@ -697,6 +928,86 @@ void main() {
       'inspect-control-storage',
     ]);
   });
+  test(
+    'existing CORE resumes the saved proof after an empty-store inspection',
+    () async {
+      gateway
+        ..product = 'Core'
+        ..state = 'provisioned'
+        ..hw = hardware
+        ..publicKey = (proof()['after'] as Json)['public_key'] as String;
+      await c.refresh();
+      final coreBuild = FirmwareBuild.fromJson({
+        ...buildJson(),
+        'role': 'Core',
+      });
+      Future<void> provision(UsbTarget usb) => c.provision(
+        c.registry!.devices.single,
+        c.registry!.articles.single,
+        usb,
+        coreBuild,
+      );
+      runner.authorityState = 'existing';
+      await provision(UsbTarget.fromJson(targetJson('bootloader')));
+      final original = (await journal.pending(f.actor)).single;
+      expect(original['report'], proof());
+      expect(gateway.completes, 0);
+      expect(c.message, contains('Authority storage needs review'));
+      await c.syncEvidence();
+      expect(c.message, contains('authority inspection is missing'));
+      expect(gateway.completes, 0);
+
+      runner.initializedEmpty = true;
+      await provision(target);
+      expect(c.message, contains('inspected boot'));
+      runner
+        ..controlBoot = runner.authorityBoot
+        ..controlStatus = 'required';
+      await provision(target);
+      expect(c.message, contains('inspected boot'));
+      expect(gateway.completes, 0);
+      expect((await journal.pending(f.actor)).single, original);
+
+      runner.controlStatus = 'ready';
+      await provision(target);
+      expect(runner.authoritySelection?['allow_initialized_core'], isTrue);
+      expect(runner.commands.where((command) => command == 'install'), [
+        'install',
+      ]);
+      expect(runner.commands, isNot(contains('prepare-control-storage')));
+      expect(gateway.begins.toSet(), {requestId});
+      expect(gateway.completes, 1);
+      expect(gateway.report, original['report']);
+      expect(c.readbackSaved, isTrue);
+      expect(await journal.pending(f.actor), isEmpty);
+    },
+  );
+  test(
+    'new CORE still requires blank authority even with an empty-store result',
+    () async {
+      gateway.product = 'Core';
+      runner
+        ..authorityState = 'existing'
+        ..initializedEmpty = true;
+      await c.refresh();
+      final coreBuild = FirmwareBuild.fromJson({
+        ...buildJson(),
+        'role': 'Core',
+      });
+      await c.provision(
+        c.registry!.devices.single,
+        c.registry!.articles.single,
+        target,
+        coreBuild,
+      );
+      expect(
+        runner.authoritySelection,
+        isNot(contains('allow_initialized_core')),
+      );
+      expect(c.message, contains('Authority storage needs review'));
+      expect(gateway.completes, 0);
+    },
+  );
   test(
     'inventory distinguishes role-specific builds at the same source revision',
     () {
